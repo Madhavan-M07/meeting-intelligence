@@ -6,7 +6,9 @@ Only the tables used so far exist here. The rest arrive with the milestones that
 import uuid
 from datetime import date, datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -18,7 +20,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, ENUM, REAL, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, ENUM, REAL, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Predictable constraint names, so migrations can refer to them
@@ -32,6 +34,9 @@ NAMING_CONVENTION = {
 
 MEETING_STATUS = ENUM("processing", "ready", "failed", name="meeting_status", create_type=False)
 SOURCE_FORMAT = ENUM("txt", "vtt", name="source_format", create_type=False)
+
+# Vector size of the embedding model (ADR 0002). A different model needs a migration and a re-index.
+EMBEDDING_DIMENSION = 384
 
 
 class Base(DeclarativeBase):
@@ -76,3 +81,40 @@ class UtteranceRow(Base):
     start_s: Mapped[float] = mapped_column(REAL)
     end_s: Mapped[float | None] = mapped_column(REAL)
     text: Mapped[str] = mapped_column(Text)
+
+
+class ChunkRow(Base):
+    """Retrieval unit: a window of consecutive utterances (ADR 0001), searchable two ways:
+    by meaning (`embedding`, HNSW cosine index) and by keywords (`tsv`, GIN index). ADR 0003/0004.
+    """
+
+    __tablename__ = "chunks"
+    __table_args__ = (
+        Index(
+            "ix_chunks_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index("ix_chunks_tsv", "tsv", postgresql_using="gin"),
+        Index("ix_chunks_speakers", "speakers", postgresql_using="gin"),
+        Index("ix_chunks_meeting", "meeting_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    meeting_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("meetings.id", ondelete="CASCADE")
+    )
+    first_seq: Mapped[int] = mapped_column(Integer)
+    last_seq: Mapped[int] = mapped_column(Integer)
+    speakers: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    start_s: Mapped[float] = mapped_column(REAL)
+    end_s: Mapped[float] = mapped_column(REAL)
+    text: Mapped[str] = mapped_column(Text)  # "Speaker: text" lines, without the context header
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSION))
+    embedding_model: Mapped[str] = mapped_column(Text)  # to detect when re-indexing is needed
+    tsv: Mapped[str] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('english', text)", persisted=True)
+    )
