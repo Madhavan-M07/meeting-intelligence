@@ -1,36 +1,78 @@
-/* Design tokens. Components use these variables, never raw colours. */
+/*
+ * Design tokens. Components use these variables, never raw colours.
+ * Monochrome (black / white / greys); colour is kept for status only.
+ * Theme: `data-theme="light" | "dark"` on <html>, set before first paint (index.html).
+ */
 :root {
-  --bg: #f7f7f8;
-  --surface: #ffffff;
-  --text: #1c1d21;
-  --text-muted: #5f6370;
-  --border: #e3e4e8;
-  --ok: #1f8a4c;
+  --bg: #ffffff;
+  --surface: #fafafa;
+  --surface-raised: #ffffff;
+  --surface-hover: #f2f2f2;
+  --text: #0a0a0a;
+  --text-muted: #666666;
+  --border: #e6e6e6;
+  --border-strong: #cfcfcf;
+  --accent: #0a0a0a; /* primary buttons, focus ring, highlights */
+  --accent-text: #ffffff;
+  --highlight: #f0f0f0; /* the transcript line a citation points to */
+  --ok: #1a7f45;
   --error: #c4352b;
-  --pending: #a07a12;
+  --pending: #9a6b00;
+  /* Speaker tones (lib/speakers.ts): muted, so the UI stays black and white. */
+  --speaker-0: #4f6d8a;
+  --speaker-1: #8a5a4f;
+  --speaker-2: #5a7d5a;
+  --speaker-3: #7a5f8a;
+  --speaker-4: #8a7a4f;
+  --speaker-5: #4f7d7d;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
+  --sidebar-width: 240px;
+  --sidebar-collapsed-width: 64px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
   --radius: 8px;
-  --space: 16px;
-  color-scheme: light dark;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  --radius-small: 6px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --header-height: 56px;
+
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+
+  color-scheme: light;
+  font-family: var(--font-sans);
+  font-size: 15px;
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111215;
-    --surface: #1a1b20;
-    --text: #ececf1;
-    --text-muted: #a0a3ad;
-    --border: #2c2e36;
-    --ok: #4cc283;
-    --error: #ef6b60;
-    --pending: #e0b74a;
-  }
+:root[data-theme='dark'] {
+  --bg: #0a0a0a;
+  --surface: #111111;
+  --surface-raised: #161616;
+  --surface-hover: #1f1f1f;
+  --text: #f5f5f5;
+  --text-muted: #9a9a9a;
+  --border: #262626;
+  --border-strong: #3a3a3a;
+  --accent: #f5f5f5;
+  --accent-text: #0a0a0a;
+  --highlight: #262626;
+  --ok: #4cc283;
+  --error: #ef6b60;
+  --pending: #e0b74a;
+  --speaker-0: #8fb0cf;
+  --speaker-1: #d19a8c;
+  --speaker-2: #98c398;
+  --speaker-3: #bc9fd0;
+  --speaker-4: #d2c08e;
+  --speaker-5: #8ec6c6;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.3);
+  color-scheme: dark;
 }
 
 * {
@@ -43,47 +85,72 @@ body {
   color: var(--text);
 }
 
-.app-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space);
-  padding: 12px var(--space);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+a {
+  color: inherit;
 }
 
-.app-header__title {
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
   margin: 0;
-  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-.app-main {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: var(--space);
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.muted {
   color: var(--text-muted);
 }
 
-.status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.875rem;
-  color: var(--text-muted);
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
 }
 
-.status__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--pending);
+mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--pending) 30%, transparent);
+  color: inherit;
 }
 
-.status--online .status__dot {
-  background: var(--ok);
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-.status--offline .status__dot {
-  background: var(--error);
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
