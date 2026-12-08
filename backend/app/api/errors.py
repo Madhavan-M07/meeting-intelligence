@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from app.domain.errors import (
+    ConversationNotFoundError,
     DependencyUnavailableError,
     DomainError,
     InvalidCursorError,
@@ -45,6 +46,9 @@ _KINDS: dict[type[DomainError], _ProblemKind] = {
     ),
     MeetingNotFoundError: _ProblemKind(
         status.HTTP_404_NOT_FOUND, "meeting-not-found", "Meeting not found"
+    ),
+    ConversationNotFoundError: _ProblemKind(
+        status.HTTP_404_NOT_FOUND, "conversation-not-found", "Conversation not found"
     ),
     InvalidCursorError: _ProblemKind(
         status.HTTP_400_BAD_REQUEST, "invalid-cursor", "Invalid pagination cursor"

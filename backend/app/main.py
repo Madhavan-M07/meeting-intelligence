@@ -14,7 +14,7 @@ from app.ai.fallback import FallbackLLMClient, ModelClient
 from app.ai.gemini import GeminiClient
 from app.ai.ollama import OllamaClient
 from app.api.errors import register_error_handlers
-from app.api.routes import chat, health, meetings
+from app.api.routes import chat, conversations, health, meetings
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory
 from app.db.unit_of_work import SqlUnitOfWork
@@ -58,7 +58,8 @@ def create_app(
     )
     app.state.embedder = embedder
     app.state.llm = llm
-    app.state.processor = MeetingProcessor(lambda: SqlUnitOfWork(session_factory), embedder)
+    app.state.unit_of_work = lambda: SqlUnitOfWork(session_factory)
+    app.state.processor = MeetingProcessor(app.state.unit_of_work, embedder)
 
     app.add_middleware(
         CORSMiddleware,
@@ -70,6 +71,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(meetings.router)
     app.include_router(chat.router)
+    app.include_router(conversations.router)
     return app
 
 
