@@ -40,6 +40,10 @@ _INTERNAL_ERROR = problem_body(DomainError("chat stream failed"))
             "(or error). See docs/api.md.",
             "content": {"text/event-stream": {}},
         },
+        status.HTTP_404_NOT_FOUND: {
+            "description": "Unknown conversation_id",
+            "content": {PROBLEM_JSON: {}},
+        },
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": "Invalid request",
             "content": {PROBLEM_JSON: {}},
@@ -50,7 +54,7 @@ async def ask(
     body: ChatRequest, chat: Annotated[ChatService, Depends(get_chat_service)]
 ) -> EventSourceResponse:
     # All database work happens here, before streaming starts; the session closes on return.
-    prepared = await chat.prepare(body.question, body.history_messages(), body.meeting_ids or ())
+    prepared = await chat.prepare(body.question, body.conversation_id, body.meeting_ids or ())
     return EventSourceResponse(_encode(chat.answer(prepared)))
 
 

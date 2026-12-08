@@ -1,34 +1,62 @@
 """Answering a question (docs/api.md, POST /chat): route -> retrieve -> answer -> check citations.
 
 Two phases, so no database connection is held while a slow model is still writing:
-`prepare` does every database read; `answer` only talks to the model.
+`prepare` does every database read (including the conversation's recent messages);
+`answer` talks to the model, then saves the question and answer in one short transaction.
+
+Memory: the conversation is saved (episodic memory) and its last few messages are given to the
+router and the answer (short-term memory), so follow-ups like "and Chen?" work.
 """
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from app.ai.answering import ANSWER_PROMPT, NOT_COVERED_ANSWER, answer_messages, valid_citations
+from app.ai.answering import (
+    ANSWER_PROMPT,
+    HISTORY_MESSAGES,
+    NOT_COVERED_ANSWER,
+    answer_messages,
+    valid_citations,
+)
 from app.ai.prompts import load_prompt
 from app.domain.answer import Citation, ContextLine
 from app.domain.chat import ChatMessage
 from app.domain.chunk import ChunkHit, SearchFilters
+from app.domain.conversation import Exchange
+from app.domain.errors import ConversationNotFoundError
 from app.domain.routing import RoutedQuestion
 from app.domain.transcript import Utterance
-from app.services.ports import LLMClient, MeetingRepository, QuestionRouter, Retriever
+from app.services.ports import (
+    ConversationRepository,
+    LLMClient,
+    MeetingRepository,
+    QuestionRouter,
+    Retriever,
+    UnitOfWork,
+)
+
+# Short-term memory: how many recent messages of the conversation the models see.
+SHORT_TERM_MESSAGES = HISTORY_MESSAGES
 
 
 @dataclass(frozen=True, slots=True)
 class PreparedAnswer:
+    question: str
     routed: RoutedQuestion
     lines: tuple[ContextLine, ...]  # what the model may use and cite
-    history: tuple[ChatMessage, ...]
+    history: tuple[ChatMessage, ...]  # short-term memory given to the models
+    conversation_id: UUID
+    is_new_conversation: bool  # saved (created) only once the answer is complete
+    scope_meeting_ids: tuple[UUID, ...] | None  # None = all meetings
 
 
 # The events of one answer, in the order they are sent (docs/api.md).
 @dataclass(frozen=True, slots=True)
 class Meta:
     routed: RoutedQuestion
+    conversation_id: UUID
+    history_used: int  # earlier messages the models were given
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,50 +81,97 @@ class ChatService:
     def __init__(
         self,
         meetings: MeetingRepository,
+        conversations: ConversationRepository,
         retriever: Retriever,
         router: QuestionRouter,
         llm: LLMClient,
+        unit_of_work: Callable[[], UnitOfWork],
     ) -> None:
         self._meetings = meetings
+        self._conversations = conversations
         self._retriever = retriever
         self._router = router
         self._llm = llm
+        self._unit_of_work = unit_of_work  # a fresh transaction for saving, after streaming
 
     async def prepare(
-        self, question: str, history: Sequence[ChatMessage], meeting_ids: Sequence[UUID] = ()
+        self,
+        question: str,
+        conversation_id: UUID | None = None,
+        meeting_ids: Sequence[UUID] = (),
     ) -> PreparedAnswer:
-        """Route the question and fetch the transcript lines the answer may use."""
-        speakers = await self._meetings.speaker_names(meeting_ids)
+        """Route the question and fetch the transcript lines the answer may use.
+
+        Without `conversation_id` a new conversation starts, limited to `meeting_ids` (empty: all).
+        A follow-up keeps the scope its conversation started with. Raises ConversationNotFoundError.
+        """
+        if conversation_id is None:
+            history: tuple[ChatMessage, ...] = ()
+            cid, is_new = uuid4(), True
+            scope = tuple(meeting_ids) or None
+        else:
+            conversation = await self._conversations.get(conversation_id)
+            if conversation is None:
+                raise ConversationNotFoundError(conversation_id)
+            cid, is_new, scope = conversation.id, False, conversation.scope_meeting_ids
+            recent = await self._conversations.recent_messages(cid, SHORT_TERM_MESSAGES)
+            history = tuple(message.as_chat_message() for message in recent)
+
+        scope_ids = scope or ()
+        speakers = await self._meetings.speaker_names(scope_ids)
         routed = await self._router.route(question, history, speakers)
         # Until stored outcomes exist (extraction milestone), every route is answered from search.
         filters = SearchFilters(
-            meeting_ids=tuple(meeting_ids),
+            meeting_ids=scope_ids,
             speakers=(routed.speaker,) if routed.speaker else (),
         )
         hits = await self._retriever.search(routed.standalone_question, filters)
         lines = number_lines(hits, await self._utterances_of(hits))
-        return PreparedAnswer(routed, lines, tuple(history))
+        return PreparedAnswer(question, routed, lines, history, cid, is_new, scope)
 
     async def answer(self, prepared: PreparedAnswer) -> AsyncIterator[ChatEvent]:
-        """Stream the answer. Raises DependencyUnavailableError if no model can answer."""
-        yield Meta(prepared.routed)
+        """Stream the answer, then save it. Raises DependencyUnavailableError if no model can
+        answer. Nothing is saved when the answer fails or the client disconnects mid-stream.
+        """
+        yield Meta(prepared.routed, prepared.conversation_id, len(prepared.history))
         if not prepared.lines:  # nothing found: don't let the model answer from thin air
-            yield Token(NOT_COVERED_ANSWER)
-            yield Citations(())
-            yield Done(answered=False)
-            return
-
-        messages = answer_messages(
-            prepared.routed.standalone_question, prepared.lines, prepared.history
-        )
-        pieces: list[str] = []
-        async for text in self._llm.stream_text(load_prompt(ANSWER_PROMPT), messages):
-            pieces.append(text)
+            text, citations = NOT_COVERED_ANSWER, tuple[Citation, ...]()
             yield Token(text)
+        else:
+            messages = answer_messages(
+                prepared.routed.standalone_question, prepared.lines, prepared.history
+            )
+            pieces: list[str] = []
+            async for piece in self._llm.stream_text(load_prompt(ANSWER_PROMPT), messages):
+                pieces.append(piece)
+                yield Token(piece)
+            text = "".join(pieces)
+            citations = tuple(valid_citations(text, prepared.lines))
 
-        citations = valid_citations("".join(pieces), prepared.lines)
-        yield Citations(tuple(citations))
-        yield Done(answered=bool(citations))
+        answered = bool(citations)
+        await self._save(prepared, text, citations, answered)  # "done" means it is remembered
+        yield Citations(citations)
+        yield Done(answered=answered)
+
+    async def _save(
+        self,
+        prepared: PreparedAnswer,
+        answer: str,
+        citations: tuple[Citation, ...],
+        answered: bool,
+    ) -> None:
+        async with self._unit_of_work() as uow:
+            await uow.conversations.save_exchange(
+                Exchange(
+                    conversation_id=prepared.conversation_id,
+                    is_new_conversation=prepared.is_new_conversation,
+                    scope_meeting_ids=prepared.scope_meeting_ids,
+                    question=prepared.question,
+                    answer=answer,
+                    citations=citations,
+                    answered=answered,
+                )
+            )
 
     async def _utterances_of(self, hits: Sequence[ChunkHit]) -> list[tuple[Utterance, ...]]:
         return [

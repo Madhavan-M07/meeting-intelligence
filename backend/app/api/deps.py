@@ -3,7 +3,7 @@
 Settings, the engine and the session factory are created in `create_app` and kept on `app.state`.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Annotated, cast
 
 from fastapi import Depends, Request
@@ -12,13 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.ai.router import QuestionRouter as LLMQuestionRouter
 from app.config import Settings
 from app.db.chunk_repository import SqlChunkRepository
+from app.db.conversation_repository import SqlConversationRepository
 from app.db.health import SqlDatabaseProbe
 from app.db.meeting_repository import SqlMeetingRepository
 from app.retrieval.hybrid import HybridRetriever
 from app.services.chat import ChatService
+from app.services.conversations import ConversationService
 from app.services.ingestion import IngestionService
 from app.services.meetings import MeetingService
-from app.services.ports import DatabaseProbe, Embedder, LLMClient, MeetingRepository
+from app.services.ports import DatabaseProbe, Embedder, LLMClient, MeetingRepository, UnitOfWork
 from app.services.processing import MeetingProcessor
 
 
@@ -79,14 +81,26 @@ def get_llm(request: Request) -> LLMClient:
     return cast(LLMClient, request.app.state.llm)
 
 
+def get_unit_of_work_factory(request: Request) -> Callable[[], UnitOfWork]:
+    """For work after the request transaction has ended, e.g. saving a streamed answer."""
+    return cast(Callable[[], UnitOfWork], request.app.state.unit_of_work)
+
+
 def get_chat_service(
     session: Session,
     embedder: Annotated[Embedder, Depends(get_embedder)],
     llm: Annotated[LLMClient, Depends(get_llm)],
+    unit_of_work: Annotated[Callable[[], UnitOfWork], Depends(get_unit_of_work_factory)],
 ) -> ChatService:
     return ChatService(
         meetings=SqlMeetingRepository(session),
+        conversations=SqlConversationRepository(session),
         retriever=HybridRetriever(SqlChunkRepository(session), embedder),
         router=LLMQuestionRouter(llm),
         llm=llm,
+        unit_of_work=unit_of_work,
     )
+
+
+def get_conversation_service(session: Session) -> ConversationService:
+    return ConversationService(SqlConversationRepository(session))

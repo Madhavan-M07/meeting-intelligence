@@ -1,19 +1,16 @@
 """POST /chat request and the JSON payload of each SSE event (docs/api.md, section 5)."""
 
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.domain.answer import Citation
-from app.domain.chat import ChatMessage, Role
 from app.domain.routing import Route
 from app.services.chat import Citations, Done, Meta
 
 # Input limits: keep prompts small and bounded whatever the client sends.
 MAX_QUESTION_CHARS = 1000
-MAX_HISTORY_MESSAGES = 20  # the router and the answer only look at the last 6
-MAX_HISTORY_TEXT_CHARS = 4000
 MAX_MEETING_FILTER = 100
 
 Question = Annotated[
@@ -21,20 +18,19 @@ Question = Annotated[
 ]
 
 
-class HistoryMessage(BaseModel):
-    """An earlier turn of this conversation, as the client shows it."""
-
-    role: Literal["user", "assistant"]
-    text: Annotated[str, StringConstraints(max_length=MAX_HISTORY_TEXT_CHARS)]
-
-
 class ChatRequest(BaseModel):
     question: Question
-    history: list[HistoryMessage] = Field(default_factory=list, max_length=MAX_HISTORY_MESSAGES)
-    meeting_ids: list[UUID] | None = Field(default=None, max_length=MAX_MEETING_FILTER)
-
-    def history_messages(self) -> list[ChatMessage]:
-        return [ChatMessage(Role(m.role), m.text) for m in self.history]
+    conversation_id: UUID | None = Field(
+        default=None,
+        description="Continue this saved conversation. Leave out to start a new one "
+        "(its id comes back in the `meta` event).",
+    )
+    meeting_ids: list[UUID] | None = Field(
+        default=None,
+        max_length=MAX_MEETING_FILTER,
+        description="Limit a new conversation to these meetings (all if missing). "
+        "A follow-up keeps the scope its conversation started with.",
+    )
 
 
 class Filters(BaseModel):
@@ -42,17 +38,21 @@ class Filters(BaseModel):
 
 
 class MetaEvent(BaseModel):
+    conversation_id: UUID
     route: Route
     filters: Filters
     standalone_question: str
+    history_used: int  # earlier messages the models were given (short-term memory)
 
     @classmethod
     def from_event(cls, event: Meta) -> "MetaEvent":
         routed = event.routed
         return cls(
+            conversation_id=event.conversation_id,
             route=routed.route,
             filters=Filters(speaker=routed.speaker),
             standalone_question=routed.standalone_question,
+            history_used=event.history_used,
         )
 
 
