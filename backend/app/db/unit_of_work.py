@@ -5,6 +5,7 @@ from types import TracebackType
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.chunk_repository import SqlChunkRepository
+from app.db.conversation_repository import SqlConversationRepository
 from app.db.meeting_repository import SqlMeetingRepository
 
 
@@ -14,6 +15,7 @@ class SqlUnitOfWork:
         self._session: AsyncSession | None = None
         self._meetings: SqlMeetingRepository | None = None
         self._chunks: SqlChunkRepository | None = None
+        self._conversations: SqlConversationRepository | None = None
 
     @property
     def meetings(self) -> SqlMeetingRepository:
@@ -25,10 +27,16 @@ class SqlUnitOfWork:
         assert self._chunks is not None, "use inside `async with`"
         return self._chunks
 
+    @property
+    def conversations(self) -> SqlConversationRepository:
+        assert self._conversations is not None, "use inside `async with`"
+        return self._conversations
+
     async def __aenter__(self) -> "SqlUnitOfWork":
         self._session = self._session_factory()
         self._meetings = SqlMeetingRepository(self._session)
         self._chunks = SqlChunkRepository(self._session)
+        self._conversations = SqlConversationRepository(self._session)
         return self
 
     async def __aexit__(

@@ -71,7 +71,7 @@ async def session(database_url: str) -> AsyncIterator[AsyncSession]:
     """A session on an emptied database. Tests commit explicitly when they need to."""
     engine = create_async_engine(database_url, poolclass=NullPool)
     async with engine.begin() as connection:
-        await connection.execute(text("TRUNCATE meetings CASCADE"))
+        await connection.execute(text("TRUNCATE meetings, conversations CASCADE"))
     async with async_sessionmaker(engine, expire_on_commit=False)() as db_session:
         yield db_session
     await engine.dispose()
