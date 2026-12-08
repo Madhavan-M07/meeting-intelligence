@@ -18,7 +18,7 @@ and a containerised setup. **Prefer a simple, working solution over an over-engi
 |---|---|
 | `docs/product-spec.md` | Accepted upload formats, what the user gets, screens |
 | `docs/architecture.md` | Frontend / backend / AI split, backend layers, **dependency rule**, frontend structure, key flows |
-| `docs/api.md` | All 11 endpoints with request/response shapes, SSE events, errors; the 3 Claude calls + embeddings |
+| `docs/api.md` | All 5 endpoints with request/response shapes, SSE events, errors; the 3 Claude calls + embeddings |
 | `docs/data-model.md` | Postgres schema (tables, indexes, constraints) and design notes |
 | `docs/engineering-standards.md` | Clean code principles, tooling, testing, git, docs rules |
 | `docs/decisions/` | ADRs: **why** each choice was made (stack, chunking, embeddings, pgvector, RRF, models, extraction, evals, no framework) |

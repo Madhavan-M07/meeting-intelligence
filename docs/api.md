@@ -1,0 +1,282 @@
+# API contract (v1)
+
+Two kinds of calls:
+- **Part A — Frontend → Backend:** our REST + SSE API (5 product endpoints + 2 health checks).
+- **Part B — Backend → AI:** 3 Claude calls (via the official SDK) and the local embedding model.
+
+The running backend serves the generated OpenAPI spec at `/openapi.json` and interactive docs at `/docs`.
+**This document is the design; the generated spec is the source of truth for exact fields.**
+The frontend's TypeScript types are generated from it (`npm run gen:api`, added in milestone 4).
+
+---
+
+# Part A — Frontend → Backend
+
+Base path `/api/v1`. JSON unless stated otherwise.
+
+## Summary
+
+| # | Method | Path | Used by (screen) | Purpose |
+|---|---|---|---|---|
+| 1 | POST | `/meetings` | Meetings | Upload a transcript |
+| 2 | GET | `/meetings` | Meetings | List meetings |
+| 3 | GET | `/meetings/{id}` | Meeting detail | Meeting + summary + stats + decisions + action items + status (polled while processing) |
+| 4 | GET | `/meetings/{id}/utterances` | Meeting detail | Transcript lines |
+| 5 | POST | `/chat` | Meetings, Meeting detail | Ask a question; answer streams back over SSE |
+| – | GET | `/health`, `/health/ready` | Docker / load balancer | Liveness / readiness |
+| *planned* | POST | `/transcriptions` | Meetings | Audio → canonical transcript |
+
+## Conventions
+
+- **Versioning:** breaking changes go to `/api/v2`. Adding optional fields is not breaking.
+- **IDs:** UUID strings. **Dates:** ISO 8601. **Transcript positions:** seconds from meeting start (`start_s`); the UI formats them as `HH:MM:SS`.
+- **Pagination:** `?limit=` (default 50, max 200) and `?cursor=`. Responses are `{ "items": [...], "next_cursor": "..." | null }`.
+- **Errors:** [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457), `application/problem+json`:
+
+```json
+{
+  "type": "https://meeting-intelligence/errors/transcript-format",
+  "title": "Transcript format is invalid",
+  "status": 422,
+  "detail": "2 lines could not be parsed",
+  "errors": [
+    { "line": 14, "reason": "missing timestamp" },
+    { "line": 30, "reason": "timestamp goes backwards" }
+  ]
+}
+```
+
+| Status | When |
+|---|---|
+| 400 | Malformed request |
+| 404 | Resource not found |
+| 409 | Asking about a meeting that is still `processing` |
+| 413 | Upload larger than 5 MB |
+| 415 | File type not `.txt` / `.vtt` |
+| 422 | Validation failed (including transcript format errors with line numbers) |
+| 429 | Rate limited (`Retry-After` header) |
+| 502 / 503 | Upstream LLM error / dependency unavailable |
+
+## Shared shapes
+
+```ts
+type Citation = {
+  label: string;        // "S3": the marker that appears in the answer text as [S3]
+  meeting_id: string;
+  meeting_title: string;
+  seq: number;          // utterance position; used for jump-to-line
+  speaker: string;
+  start_s: number;
+  quote: string;        // the cited utterance text
+};
+
+type SourceRef = { seq: number; speaker: string; start_s: number };  // for decisions / action items
+```
+
+## 1. `POST /meetings`: upload
+
+Request: `multipart/form-data`
+
+| Field | Type | Required |
+|---|---|---|
+| `file` | `.txt` or `.vtt`, ≤ 5 MB | yes |
+| `title` | string ≤ 200 | no (defaults to the file name) |
+| `meeting_date` | `YYYY-MM-DD` | no |
+
+The file is parsed **synchronously**, so format errors return `422` immediately and nothing is stored.
+If parsing succeeds, utterances are saved and the slow work (extraction, chunking, embedding) runs in the background.
+
+Response `202 Accepted`, with header `Location: /api/v1/meetings/{id}`:
+```json
+{
+  "id": "3f1c…",
+  "title": "Beta launch sync",
+  "status": "processing",
+  "utterance_count": 412,
+  "speakers": ["Priya", "Bob", "Chen"],
+  "duration_s": 2710.0
+}
+```
+The UI polls `GET /meetings/{id}` every 2 s until `status` is `ready` or `failed`.
+
+## 2. `GET /meetings?limit=&cursor=&q=`
+
+`q` filters by title. Response `200`:
+```json
+{
+  "items": [{
+    "id": "3f1c…",
+    "title": "Beta launch sync",
+    "meeting_date": "2026-12-01",
+    "status": "ready",
+    "duration_s": 2710.0,
+    "speakers": ["Priya", "Bob", "Chen"],
+    "decision_count": 4,
+    "open_action_item_count": 3,
+    "created_at": "2026-12-08T10:15:00Z"
+  }],
+  "next_cursor": null
+}
+```
+
+## 3. `GET /meetings/{id}`
+
+Response `200`:
+```json
+{
+  "id": "3f1c…",
+  "title": "Beta launch sync",
+  "meeting_date": "2026-12-01",
+  "source_filename": "beta-sync.vtt",
+  "status": "ready",
+  "error": null,
+  "duration_s": 2710.0,
+  "summary": "The team agreed to ship the beta on Friday. QA capacity is the main risk…",
+  "topics": ["Beta launch date", "QA capacity", "Pricing page"],
+  "speakers": [
+    { "name": "Priya", "talk_time_s": 1105.0, "talk_time_pct": 40.8, "utterance_count": 160 },
+    { "name": "Bob",   "talk_time_s": 920.0,  "talk_time_pct": 33.9, "utterance_count": 141 }
+  ],
+  "decision_count": 4,
+  "open_action_item_count": 3,
+  "decisions": [{
+    "id": "d71a…",
+    "text": "Ship the beta on Friday",
+    "made_by": ["Priya", "Bob"],
+    "sources": [{ "seq": 120, "speaker": "Priya", "start_s": 742.0 }]
+  }],
+  "action_items": [{
+    "id": "a903…",
+    "task": "Prepare the QA test plan",
+    "owner": "Bob",
+    "due_text": "by Thursday",
+    "due_date": "2026-12-04",
+    "status": "open",
+    "sources": [{ "seq": 131, "speaker": "Priya", "start_s": 790.0 }]
+  }],
+  "created_at": "2026-12-08T10:15:00Z"
+}
+```
+While `processing`, `summary` is `null` and `topics`, `decisions` and `action_items` are empty. When `failed`, `error` says why.
+
+## 4. `GET /meetings/{id}/utterances?from_seq=&limit=&q=`
+
+`from_seq` lets the UI load the transcript around a cited line. `q` searches within the transcript.
+```json
+{
+  "items": [
+    { "seq": 120, "speaker": "Priya", "start_s": 742.0, "end_s": 746.5, "text": "Let's ship the beta on Friday." },
+    { "seq": 121, "speaker": "Bob",   "start_s": 747.1, "end_s": 752.0, "text": "Agreed, but QA needs two more days." }
+  ],
+  "next_cursor": "122"
+}
+```
+
+## 5. `POST /chat`: ask a question (SSE)
+
+Request:
+```json
+{
+  "question": "What did Bob say about QA?",
+  "conversation_id": null,
+  "meeting_ids": ["3f1c…"]
+}
+```
+- `conversation_id: null` starts a new conversation; pass an id for follow-ups ("and what about Chen?").
+- `meeting_ids: null` searches all `ready` meetings.
+
+Response `200`, `Content-Type: text/event-stream`. Events in order:
+
+```
+event: meta
+data: {"conversation_id":"c55e…","message_id":"m81b…","route":"speaker_specific","filters":{"speaker":"Bob"}}
+
+event: token
+data: {"text":"Bob said QA needs two more days "}
+
+event: token
+data: {"text":"before the beta [S2]."}
+
+event: citations
+data: {"citations":[{"label":"S2","meeting_id":"3f1c…","meeting_title":"Beta launch sync","seq":121,"speaker":"Bob","start_s":747.1,"quote":"Agreed, but QA needs two more days."}]}
+
+event: done
+data: {"answered":true,"trace_id":"t09d…"}
+```
+On failure, an `error` event carries a Problem Details object and the stream ends.
+
+**How citations work:** the answer text contains markers like `[S2]`. The `citations` event maps each label to
+its transcript line, and the UI turns every marker into a clickable chip. The backend removes any marker that does not
+match a line it actually gave the model (guardrail) before sending `citations`.
+`answered: false` means the meetings don't cover the question, and the text says so.
+
+## Health
+
+- `GET /health` → `200 {"status":"ok"}` (process is alive)
+- `GET /health/ready` → `200 {"status":"ready","checks":{"db":"ok","embedder":"ok"}}` or `503` with the failing check
+
+---
+
+# Part B — Backend → AI
+
+All model access goes through `app/ai/`. Nothing else imports `anthropic` or `fastembed`.
+
+## Internal interfaces (`app/ai/`)
+
+```python
+class LLMClient(Protocol):
+    async def structured(self, *, model: str, system: str, messages: list[dict],
+                         schema: type[BaseModel], effort: str) -> BaseModel: ...
+    def stream(self, *, model: str, system: str, messages: list[dict],
+               effort: str) -> AsyncIterator[str]: ...
+
+class Embedder(Protocol):
+    model_name: str
+    dimensions: int
+    def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
+    def embed_query(self, text: str) -> list[float]: ...
+```
+
+## The AI calls
+
+| # | Call | When | Model | Input | Output |
+|---|---|---|---|---|---|
+| B1 | **Outcome extraction** | Once per meeting, background job | `claude-opus-5-5`, structured output | Full transcript, each line labelled `[seq] (HH:MM:SS) Speaker: text` | `summary`, `topics[]`, `decisions[]`, `action_items[]`, each with `source_seqs` |
+| B2 | **Route + rewrite** | Every question | `claude-haiku-5-5`, structured output | Question + last 3 turns of the conversation + known speaker names | `route`, `filters {speaker?, meeting_ids?}`, `standalone_question` |
+| B3 | **Answer** | Every question | `claude-opus-5-5`, streamed | Route-specific system prompt + context lines labelled `[S1]…[Sn]` + standalone question | Answer text with `[Sn]` markers, or the "not discussed" answer |
+| E1 | **Embed chunks** | Ingest | local `bge-small-en-v1.5` | Chunk header + text | 384-dim vectors |
+| E2 | **Embed query** | Every question (routes that use search) | local `bge-small-en-v1.5` | `standalone_question` | 384-dim vector |
+
+**Cost per uploaded meeting:** 1 Claude call (B1) + local embeddings.
+**Cost per question:** 2 Claude calls (B2 + B3) + 1 local embedding + 2 SQL searches.
+Offline only: an LLM judge for evals (ADR 0007). It is never called by the product.
+
+### B1 output schema
+```json
+{
+  "summary": "string, 3-5 sentences",
+  "topics": ["string"],
+  "decisions": [{ "text": "string", "made_by": ["string"], "source_seqs": [120] }],
+  "action_items": [{ "task": "string", "owner": "string|null", "due_text": "string|null", "source_seqs": [131] }]
+}
+```
+Items whose `source_seqs` are empty or point outside the transcript are dropped (guardrail).
+
+### B2 output schema
+```json
+{
+  "route": "factual_qa | summary | decisions | action_items | speaker_specific",
+  "filters": { "speaker": "string|null" },
+  "standalone_question": "string"
+}
+```
+`standalone_question` resolves follow-ups ("and what about Chen?" → "What did Chen say about QA?"),
+so retrieval works on full meaning. This is how conversation context is handled without sending the whole chat history.
+
+### What each route sends to B3
+| Route | Context given to the model |
+|---|---|
+| `factual_qa`, `speaker_specific` | Hybrid search + RRF top 5–8 chunks (with speaker filter if set) |
+| `decisions`, `action_items` | Stored decisions/action items + their source lines |
+| `summary` (one meeting) | Stored summary + full transcript |
+| `summary` (many meetings) | Stored summaries of each meeting in scope |
