@@ -9,12 +9,17 @@ from typing import Annotated, cast
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.ai.router import QuestionRouter as LLMQuestionRouter
 from app.config import Settings
+from app.db.chunk_repository import SqlChunkRepository
 from app.db.health import SqlDatabaseProbe
 from app.db.meeting_repository import SqlMeetingRepository
+from app.retrieval.hybrid import HybridRetriever
+from app.services.chat import ChatService
 from app.services.ingestion import IngestionService
 from app.services.meetings import MeetingService
-from app.services.ports import DatabaseProbe, MeetingRepository
+from app.services.ports import DatabaseProbe, Embedder, LLMClient, MeetingRepository
+from app.services.processing import MeetingProcessor
 
 
 def get_settings(request: Request) -> Settings:
@@ -60,3 +65,28 @@ def get_meeting_service(
     meetings: Annotated[MeetingRepository, Depends(get_meeting_repository)],
 ) -> MeetingService:
     return MeetingService(meetings)
+
+
+def get_meeting_processor(request: Request) -> MeetingProcessor:
+    return cast(MeetingProcessor, request.app.state.processor)
+
+
+def get_embedder(request: Request) -> Embedder:
+    return cast(Embedder, request.app.state.embedder)
+
+
+def get_llm(request: Request) -> LLMClient:
+    return cast(LLMClient, request.app.state.llm)
+
+
+def get_chat_service(
+    session: Session,
+    embedder: Annotated[Embedder, Depends(get_embedder)],
+    llm: Annotated[LLMClient, Depends(get_llm)],
+) -> ChatService:
+    return ChatService(
+        meetings=SqlMeetingRepository(session),
+        retriever=HybridRetriever(SqlChunkRepository(session), embedder),
+        router=LLMQuestionRouter(llm),
+        llm=llm,
+    )
