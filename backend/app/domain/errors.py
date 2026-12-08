@@ -24,6 +24,18 @@ class TranscriptFormatError(DomainError):
         super().__init__(f"Transcript format is invalid: {len(self.errors)} problem(s) found")
 
 
+class InvalidCursorError(DomainError):
+    """A pagination cursor that was not produced by this API, or was altered."""
+
+
+class DependencyUnavailableError(DomainError):
+    """A backing service (e.g. the database) cannot be reached."""
+
+    def __init__(self, dependency: str) -> None:
+        self.dependency = dependency
+        super().__init__(f"Dependency unavailable: {dependency}")
+
+
 class UnsupportedFileTypeError(DomainError):
     def __init__(self, filename: str, supported: Sequence[str]) -> None:
         self.filename = filename

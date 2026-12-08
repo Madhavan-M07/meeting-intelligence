@@ -26,9 +26,13 @@ docker compose up --build
 ### Local development (without Docker for the apps)
 
 ```bash
+# Database (Postgres in Docker)
+docker compose up -d db
+
 # Backend
 cd backend
 uv sync
+uv run alembic upgrade head
 uv run uvicorn app.main:create_app --factory --reload
 
 # Frontend (separate terminal)
@@ -43,6 +47,9 @@ npm run dev
 cd backend  && uv run ruff format --check . && uv run ruff check . && uv run mypy app tests && uv run pytest
 cd frontend && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build
 ```
+
+Integration tests use a separate `meetings_test` database on the `db` container, created and migrated
+automatically. They are skipped when Postgres is not running (`docker compose up -d db`).
 
 Optional pre-commit hooks: `backend/.venv/Scripts/pre-commit install` (Windows) or `backend/.venv/bin/pre-commit install`.
 

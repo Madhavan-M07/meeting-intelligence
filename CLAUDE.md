@@ -96,9 +96,10 @@ Canonical transcript format (WebVTT also accepted):
 
 ```bash
 docker compose up --build                 # frontend :5173, backend :8000 (/docs = API docs), db :5432
-cd backend && uv run pytest
-cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app
+cd backend && uv run pytest                # integration tests need: docker compose up -d db
+cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 cd backend && uv run alembic upgrade head
+cd backend && uv run alembic revision -m "..."   # new migration in app/db/migrations/versions/
 cd backend && uv run python -m evals.run  # real models, costs money, prints metrics table
 cd frontend && npm test && npm run lint && npm run typecheck
 cd frontend && npm run format            # prettier

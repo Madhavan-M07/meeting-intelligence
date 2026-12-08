@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     app_env: Literal["local", "test", "production"] = "local"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     cors_origins: list[str] = ["http://localhost:5173"]
+    # Async SQLAlchemy URL. The default matches `docker compose up db` with the .env.example values.
+    database_url: str = "postgresql+asyncpg://meetings:meetings@localhost:5432/meetings"
 
 
 @lru_cache
