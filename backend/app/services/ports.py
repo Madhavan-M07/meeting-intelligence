@@ -2,10 +2,16 @@
 structurally, so inner layers never import from services.
 """
 
-from typing import Protocol
+from collections.abc import AsyncIterator, Mapping, Sequence
+from types import TracebackType
+from typing import Any, Protocol
 from uuid import UUID
 
+from app.domain.chat import ChatMessage
+from app.domain.chunk import Chunk, ChunkHit, SearchFilters
 from app.domain.meeting import Meeting, MeetingPage, MeetingStatus, NewMeeting, SpeakerTalkTime
+from app.domain.routing import RoutedQuestion
+from app.domain.transcript import Utterance, UtterancePage
 
 
 class MeetingRepository(Protocol):
@@ -17,11 +23,96 @@ class MeetingRepository(Protocol):
         self, limit: int, cursor: str | None = None, title_query: str | None = None
     ) -> MeetingPage: ...
 
+    async def utterances(
+        self, meeting_id: UUID, from_seq: int, limit: int, text_query: str | None = None
+    ) -> UtterancePage: ...
+
+    async def all_utterances(self, meeting_id: UUID) -> tuple[Utterance, ...]: ...
+
+    async def utterances_between(
+        self, meeting_id: UUID, first_seq: int, last_seq: int
+    ) -> tuple[Utterance, ...]: ...
+
+    async def speaker_names(self, meeting_ids: Sequence[UUID] = ()) -> tuple[str, ...]: ...
+
     async def talk_time(self, meeting_id: UUID) -> tuple[SpeakerTalkTime, ...]: ...
 
     async def set_status(
         self, meeting_id: UUID, status: MeetingStatus, error: str | None = None
     ) -> None: ...
+
+
+class ChunkRepository(Protocol):
+    async def replace_for_meeting(
+        self,
+        meeting_id: UUID,
+        chunks: Sequence[Chunk],
+        vectors: Sequence[Sequence[float]],
+        embedding_model: str,
+    ) -> None: ...
+
+
+class UnitOfWork(Protocol):
+    """One transaction: committed when the `async with` block succeeds, rolled back if it raises."""
+
+    @property
+    def meetings(self) -> MeetingRepository: ...
+
+    @property
+    def chunks(self) -> ChunkRepository: ...
+
+    async def __aenter__(self) -> "UnitOfWork": ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+
+
+class Embedder(Protocol):
+    """Turns text into vectors. Documents and queries are embedded differently (ADR 0002)."""
+
+    @property
+    def model_name(self) -> str: ...
+
+    async def embed_documents(self, texts: Sequence[str]) -> list[list[float]]: ...
+
+    async def embed_query(self, text: str) -> list[float]: ...
+
+
+class LLMClient(Protocol):
+    """A language model. Raises DependencyUnavailableError when no model can answer."""
+
+    @property
+    def model_name(self) -> str: ...
+
+    async def generate_json(
+        self, system: str, messages: Sequence[ChatMessage], schema: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """A reply constrained to the JSON `schema` (routing, extraction)."""
+        ...
+
+    def stream_text(self, system: str, messages: Sequence[ChatMessage]) -> AsyncIterator[str]:
+        """The reply as it is generated, piece by piece (answers)."""
+        ...
+
+
+class Retriever(Protocol):
+    async def search(
+        self, question: str, filters: SearchFilters | None = None, top_k: int = ...
+    ) -> list[ChunkHit]:
+        """The chunks most relevant to `question`, best first."""
+        ...
+
+
+class QuestionRouter(Protocol):
+    async def route(
+        self, question: str, history: Sequence[ChatMessage], known_speakers: Sequence[str]
+    ) -> RoutedQuestion:
+        """Never raises: falls back to a plain search route."""
+        ...
 
 
 class DatabaseProbe(Protocol):
