@@ -22,6 +22,7 @@ export type MeetingListResponse = Schemas['MeetingListResponse']
 export type MeetingDetail = Schemas['MeetingDetailResponse']
 export type SpeakerStats = Schemas['SpeakerStatsResponse']
 export type UploadResponse = Schemas['UploadResponse']
+export type TranscriptionResponse = Schemas['TranscriptionResponse']
 export type Utterance = Schemas['UtteranceResponse']
 export type UtteranceListResponse = Schemas['UtteranceListResponse']
 export type ChatRequest = Schemas['ChatRequest']
@@ -128,6 +129,13 @@ export function uploadMeeting(input: UploadInput): Promise<UploadResponse> {
   if (input.title?.trim()) form.append('title', input.title.trim())
   if (input.meetingDate) form.append('meeting_date', input.meetingDate)
   return sendJson(`${API}/meetings`, { method: 'POST', body: form })
+}
+
+/** Recording → draft transcript (docs/api.md, section 9). Nothing is stored. */
+export function transcribeAudio(file: File): Promise<TranscriptionResponse> {
+  const form = new FormData()
+  form.append('file', file)
+  return sendJson(`${API}/transcriptions`, { method: 'POST', body: form })
 }
 
 export type ListMeetingsInput = { q?: string; cursor?: string | null; limit?: number }

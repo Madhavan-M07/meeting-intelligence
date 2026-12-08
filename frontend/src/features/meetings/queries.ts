@@ -11,6 +11,7 @@ import {
 import {
   getMeeting,
   listMeetings,
+  transcribeAudio,
   uploadMeeting,
   writeSummary,
   type MeetingDetail,
@@ -148,6 +149,11 @@ export function useWriteSummary(meetingId: string) {
       return queryClient.invalidateQueries({ queryKey: meetingKeys.all })
     },
   })
+}
+
+/** Recording → draft transcript. Nothing is stored, so no cache needs refreshing. */
+export function useTranscribeAudio() {
+  return useMutation({ mutationFn: (file: File) => transcribeAudio(file) })
 }
 
 export function useUploadMeeting() {

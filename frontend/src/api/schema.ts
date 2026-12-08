@@ -188,10 +188,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/transcriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transcribe Audio
+         * @description Turn a meeting recording into a draft transcript. Nothing is stored.
+         *
+         *     Review the draft (e.g. rename "Speaker 1"), then upload it with `POST /api/v1/meetings`.
+         *     Takes about as long as the model needs to listen: often 10-60 s.
+         */
+        post: operations["transcribe_audio_api_v1_transcriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Body_transcribe_audio_api_v1_transcriptions_post */
+        Body_transcribe_audio_api_v1_transcriptions_post: {
+            /**
+             * File
+             * Format: binary
+             * @description Recording: .mp3, .wav or .m4a
+             */
+            file: string;
+        };
         /** Body_upload_meeting_api_v1_meetings_post */
         Body_upload_meeting_api_v1_meetings_post: {
             /**
@@ -431,6 +463,36 @@ export interface components {
          * @enum {string}
          */
         SummaryStatus: "pending" | "ready" | "failed";
+        /** TranscriptionResponse */
+        TranscriptionResponse: {
+            /**
+             * Transcript
+             * @description Draft in the canonical format: `[HH:MM:SS] Speaker: text`
+             */
+            transcript: string;
+            /**
+             * Speakers
+             * @description Speaker labels in order of first appearance
+             */
+            speakers: string[];
+            /** Line Count */
+            line_count: number;
+            /**
+             * Duration S
+             * @description Start time of the last line, in seconds
+             */
+            duration_s: number;
+            /**
+             * Model
+             * @description Which model transcribed it, e.g. a Gemini model or whisper-base
+             */
+            model: string;
+            /**
+             * Speakers Separated
+             * @description False when the model cannot tell voices apart: every line says `Speaker`
+             */
+            speakers_separated: boolean;
+        };
         /** UploadResponse */
         UploadResponse: {
             /**
@@ -931,6 +993,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transcribe_audio_api_v1_transcriptions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_transcribe_audio_api_v1_transcriptions_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptionResponse"];
+                };
+            };
+            /** @description Audio larger than the limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not .mp3/.wav/.m4a */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description No speech found */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Transcription not configured, or the model is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
                 };
             };
         };

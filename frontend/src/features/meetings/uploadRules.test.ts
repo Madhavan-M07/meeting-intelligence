@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { MAX_UPLOAD_BYTES, checkFile, titleFromFilename } from './uploadRules'
+import {
+  MAX_AUDIO_BYTES,
+  MAX_UPLOAD_BYTES,
+  checkFile,
+  isAudioFile,
+  titleFromFilename,
+} from './uploadRules'
 
 function fileOf(name: string, bytes: number): File {
   return new File([new Uint8Array(bytes)], name)
@@ -20,5 +26,17 @@ describe('upload rules', () => {
 
   it('makes a readable title from the file name', () => {
     expect(titleFromFilename('beta-launch_sync.txt')).toBe('beta launch sync')
+  })
+})
+
+describe('checkFile with recordings', () => {
+  it('accepts an .mp3, .wav or .m4a recording up to 15 MB', () => {
+    expect(checkFile(fileOf('standup.MP3', MAX_UPLOAD_BYTES + 1))).toBeNull()
+    expect(isAudioFile(fileOf('a.m4a', 10))).toBe(true)
+    expect(isAudioFile(fileOf('a.txt', 10))).toBe(false)
+  })
+
+  it('rejects a recording over 15 MB', () => {
+    expect(checkFile(fileOf('long.wav', MAX_AUDIO_BYTES + 1))).toMatch('larger than 15 MB')
   })
 })

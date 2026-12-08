@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 
 import { ApiError, type MeetingDetail } from '../../api/client'
@@ -7,6 +7,7 @@ import { Button } from '../../components/Button'
 import { Icon, type IconName } from '../../components/Icon'
 import { EmptyState, ErrorState, Skeleton } from '../../components/States'
 import { formatDate, formatDuration, plural } from '../../lib/format'
+import { Elapsed } from './Elapsed'
 import { useMeeting, useWriteSummary } from './queries'
 import './MeetingBriefing.css'
 
@@ -207,21 +208,6 @@ function Step({
 }
 
 /** Seconds since this step started (since it appeared on screen), ticking live. */
-function Elapsed({ hint }: { hint: string }) {
-  const [start] = useState(() => Date.now())
-  const [now, setNow] = useState(start)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  const seconds = Math.round((now - start) / 1000)
-  return (
-    <>
-      <span className="mono">{seconds}s</span> · {hint}
-    </>
-  )
-}
-
 /** The meeting's id, short, with a button to copy the full id. */
 function MeetingIdChip({ id }: { id: string }) {
   const [copied, setCopied] = useState(false)
