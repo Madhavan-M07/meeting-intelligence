@@ -22,6 +22,7 @@ Base path `/api/v1`. JSON unless stated otherwise.
 | 2 | GET | `/meetings` | Meetings | List meetings |
 | 3 | GET | `/meetings/{id}` | Meeting detail | Meeting + summary + stats + decisions + action items + status (polled while processing) |
 | 4 | GET | `/meetings/{id}/utterances` | Meeting detail | Transcript lines |
+| 4b | POST | `/meetings/{id}/summary` | Dashboard | Write the summary again (e.g. after it failed) |
 | 5 | POST | `/chat` | Ask AI, Meeting detail | Ask a question; answer streams back over SSE and is saved |
 | 6 | GET | `/conversations` | Memory | List saved conversations |
 | 7 | GET | `/conversations/{id}` | Memory, Ask AI | One conversation with its messages and citations |
@@ -115,6 +116,9 @@ The UI polls `GET /meetings/{id}` every 2 s until `status` is `ready` or `failed
     "error": null,
     "duration_s": 2710.0,
     "speakers": ["Priya", "Bob", "Chen"],
+    "summary": "The team agreed to ship the beta on Friday. QA capacity is the main risk…",
+    "summary_status": "ready",
+    "conversation_count": 2,
     "decision_count": 4,
     "open_action_item_count": 3,
     "created_at": "2026-12-08T10:15:00Z"
@@ -122,6 +126,7 @@ The UI polls `GET /meetings/{id}` every 2 s until `status` is `ready` or `failed
   "next_cursor": null
 }
 ```
+`conversation_count` is the number of saved chats about the meeting (see §6, `meeting_id`).
 `decision_count` and `open_action_item_count` are added with outcome extraction (ADR 0006); until then they are absent.
 
 ## 3. `GET /meetings/{id}`
@@ -137,6 +142,7 @@ Response `200`:
   "error": null,
   "duration_s": 2710.0,
   "summary": "The team agreed to ship the beta on Friday. QA capacity is the main risk…",
+  "summary_status": "ready",
   "topics": ["Beta launch date", "QA capacity", "Pricing page"],
   "speakers": [
     { "name": "Priya", "talk_time_s": 1105.0, "talk_time_pct": 40.8, "utterance_count": 160 },
@@ -163,8 +169,17 @@ Response `200`:
 }
 ```
 While `processing`, `summary` is `null` and `topics`, `decisions` and `action_items` are empty.
+The summary and topics are written after the meeting is `ready`, so questions can be asked meanwhile.
+`summary_status` is `pending` (being written; poll), `ready`, or `failed` (no model answered, the reply had no
+usable summary, or the server restarted while writing it; retry with 4b).
 `decision_count`, `open_action_item_count`, `decisions` and `action_items` are added with outcome extraction
 (ADR 0006); until then they are absent. Talk time counts an utterance without an end time as 0 s. When `failed`, `error` says why.
+
+## 4b. `POST /meetings/{id}/summary`
+
+No body. Writes the summary and topics again in the background. Response `202` with the meeting as in §3,
+`summary_status: "pending"`; poll `GET /meetings/{id}`. If a summary is already being written, nothing new starts.
+Unknown meeting → `404`; meeting not `ready` → `409` (`meeting-not-ready`).
 
 ## 4. `GET /meetings/{id}/utterances?from_seq=&limit=&q=`
 
@@ -233,7 +248,8 @@ Until outcome extraction exists, the `summary`, `decisions` and `action_items` r
 
 ## 6. Conversations (memory)
 
-`GET /conversations?limit=&cursor=&q=`: most recently active first; `q` filters by title (the first question).
+`GET /conversations?limit=&cursor=&q=&meeting_id=`: most recently active first; `q` filters by title (the first
+question); `meeting_id` keeps the chats about that meeting (it is in their `scope_meeting_ids`).
 ```json
 {
   "items": [{
@@ -310,6 +326,11 @@ Offline only: an LLM judge for evals (ADR 0007). It is never called by the produ
 }
 ```
 Items whose `source_seqs` are empty or point outside the transcript are dropped (guardrail).
+
+**Implemented so far:** `summary` and `topics` only (prompt `summary_v1`, `ai/summarizer.py`). Input is the
+transcript as `[HH:MM:SS] Speaker: text` lines, cut at 24,000 characters (the local model's context). The reply is
+trimmed and capped (summary ≤ 800 characters, ≤ 5 de-duplicated topics); an empty summary counts as failed.
+`decisions` and `action_items` follow.
 
 ### B2 output schema
 ```json

@@ -1,7 +1,11 @@
+import asyncio
+from uuid import UUID
+
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_meeting_processor, get_meeting_repository
 from app.config import Settings
+from app.domain.meeting import MeetingStatus, SummaryStatus
 from app.main import create_app
 from tests.fakes import FakeEmbedder, FakeMeetingRepository, FakeProcessor
 
@@ -145,6 +149,7 @@ def test_get_meeting_returns_detail_with_talk_time() -> None:
     assert body["source_filename"] == "a.txt"
     assert body["status"] == "processing"
     assert body["summary"] is None
+    assert body["summary_status"] == "pending"
     assert body["topics"] == []
     # Priya speaks 00:01-00:09; Bob's line is the last one, so it has no end time
     assert body["speakers"] == [
@@ -216,3 +221,65 @@ def test_utterances_of_unknown_meeting_return_404() -> None:
     )
 
     assert response.status_code == 404
+
+
+def ready_meeting(repository: FakeMeetingRepository, summary: SummaryStatus) -> str:
+    """Upload a meeting, then mark it ready with the given summary status."""
+    client = client_with(repository)
+    meeting_id = UUID(client.post(URL, files={"file": ("a.txt", VALID, "text/plain")}).json()["id"])
+    asyncio.run(repository.set_status(meeting_id, MeetingStatus.READY))
+    asyncio.run(repository.set_summary_status(meeting_id, summary))
+    return str(meeting_id)
+
+
+def test_a_failed_summary_can_be_written_again() -> None:
+    repository = FakeMeetingRepository()
+    meeting_id = ready_meeting(repository, SummaryStatus.FAILED)
+    processor = FakeProcessor()
+
+    response = client_with(repository, processor=processor).post(f"{URL}/{meeting_id}/summary")
+
+    assert response.status_code == 202
+    assert response.json()["summary_status"] == "pending"
+    assert [str(i) for i in processor.summarized] == [meeting_id]
+
+
+def test_a_summary_being_written_is_not_started_twice() -> None:
+    repository = FakeMeetingRepository()
+    meeting_id = ready_meeting(repository, SummaryStatus.PENDING)
+    processor = FakeProcessor()
+
+    response = client_with(repository, processor=processor).post(f"{URL}/{meeting_id}/summary")
+
+    assert response.status_code == 202
+    assert processor.summarized == []
+
+
+def test_a_meeting_still_processing_cannot_be_summarised_yet() -> None:
+    repository = FakeMeetingRepository()
+    client = client_with(repository)
+    created = client.post(URL, files={"file": ("a.txt", VALID, "text/plain")}).json()
+
+    response = client.post(f"{URL}/{created['id']}/summary")
+
+    assert response.status_code == 409
+    assert response.json()["title"] == "Meeting is not ready"
+
+
+def test_summary_of_unknown_meeting_returns_404() -> None:
+    response = client_with(FakeMeetingRepository()).post(
+        f"{URL}/00000000-0000-0000-0000-000000000000/summary"
+    )
+
+    assert response.status_code == 404
+
+
+def test_the_list_shows_each_summary_and_its_status() -> None:
+    repository = FakeMeetingRepository()
+    ready_meeting(repository, SummaryStatus.FAILED)
+
+    [item] = client_with(repository).get(URL).json()["items"]
+
+    assert item["summary"] is None
+    assert item["summary_status"] == "failed"
+    assert item["conversation_count"] == 0

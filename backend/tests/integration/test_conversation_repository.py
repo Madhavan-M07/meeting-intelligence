@@ -6,14 +6,18 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.conversation_repository import SqlConversationRepository
+from app.db.meeting_repository import SqlMeetingRepository
 from app.domain.answer import Citation
 from app.domain.chat import Role
 from app.domain.conversation import Exchange
 from app.domain.errors import InvalidCursorError
+from app.domain.meeting import NewMeeting
+from app.ingestion.txt_parser import parse_txt
 
 pytestmark = pytest.mark.anyio
 
 MEETING = UUID(int=7)
+TRANSCRIPT = parse_txt("[00:00:01] Priya: Ship it Friday.\n")
 CITATION = Citation("S1", MEETING, "Beta sync", 4, "Bob", 65.5, "QA needs two more days.")
 
 
@@ -88,3 +92,24 @@ async def test_delete_removes_the_conversation_and_its_messages(session: AsyncSe
     assert await repo.detail(cid) is None
     assert await repo.recent_messages(cid, limit=10) == ()
     assert await repo.delete(cid) is False
+
+
+async def test_chats_about_a_meeting_are_listed_and_counted_per_meeting(
+    session: AsyncSession,
+) -> None:
+    meetings = SqlMeetingRepository(session)
+    beta = await meetings.add(NewMeeting("Beta sync", None, "beta.txt", TRANSCRIPT))
+    other = await meetings.add(NewMeeting("Q1 planning", None, "q1.txt", TRANSCRIPT))
+    repo = SqlConversationRepository(session)
+    about_beta = [uuid4(), uuid4()]
+    for cid in about_beta:
+        await repo.save_exchange(Exchange(cid, True, (beta.id,), "When?", "Friday.", (), True))
+    across_all = uuid4()  # Ask AI: no scope, so not about one meeting
+    await repo.save_exchange(Exchange(across_all, True, (), "When?", "Friday.", (), True))
+
+    page = await repo.list_page(limit=10, meeting_id=beta.id)
+
+    assert {c.id for c in page.items} == set(about_beta)
+    assert (await repo.list_page(limit=10, meeting_id=other.id)).items == ()
+    counts = {m.title: m.conversation_count for m in (await meetings.list_page(10)).items}
+    assert counts == {"Beta sync": 2, "Q1 planning": 0}

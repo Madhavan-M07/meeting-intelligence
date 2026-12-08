@@ -1,9 +1,15 @@
-"""Read use cases for meetings: list, detail and transcript."""
+"""Use cases for meetings: list, detail, transcript, and asking for a new summary."""
 
 from uuid import UUID
 
-from app.domain.errors import MeetingNotFoundError
-from app.domain.meeting import MeetingDetail, MeetingPage, speaker_stats
+from app.domain.errors import MeetingNotFoundError, MeetingNotReadyError
+from app.domain.meeting import (
+    MeetingDetail,
+    MeetingPage,
+    MeetingStatus,
+    SummaryStatus,
+    speaker_stats,
+)
 from app.domain.transcript import UtterancePage
 from app.services.ports import MeetingRepository
 
@@ -35,3 +41,17 @@ class MeetingService:
             raise MeetingNotFoundError(meeting_id)
         query = text_query.strip() if text_query else None
         return await self._meetings.utterances(meeting_id, from_seq, limit, query or None)
+
+    async def request_summary(self, meeting_id: UUID) -> bool:
+        """Mark the summary as pending, so it can be (re)written in the background. Returns
+        False if one is already being written. Raises MeetingNotFoundError or MeetingNotReadyError.
+        """
+        meeting = await self._meetings.get(meeting_id)
+        if meeting is None:
+            raise MeetingNotFoundError(meeting_id)
+        if meeting.status is not MeetingStatus.READY:
+            raise MeetingNotReadyError(meeting_id)
+        if meeting.summary_status is SummaryStatus.PENDING:
+            return False
+        await self._meetings.set_summary_status(meeting_id, SummaryStatus.PENDING)
+        return True

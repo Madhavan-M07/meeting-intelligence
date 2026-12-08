@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.meeting_repository import SqlMeetingRepository
 from app.db.models import Base, MeetingRow, UtteranceRow
 from app.domain.errors import InvalidCursorError
-from app.domain.meeting import MeetingStatus, NewMeeting
+from app.domain.meeting import MeetingStatus, MeetingSummary, NewMeeting, SummaryStatus
 from app.ingestion.txt_parser import parse_txt
 
 pytestmark = pytest.mark.anyio
@@ -190,3 +190,57 @@ async def test_utterances_page_from_a_line_and_search_text(session: AsyncSession
     assert [(u.seq, u.speaker, u.text) for u in rest.items] == [(2, "Priya", "Then Tuesday.")]
     assert rest.next_from_seq is None
     assert [u.seq for u in found.items] == [1]
+
+
+async def test_a_new_meeting_has_a_pending_summary(session: AsyncSession) -> None:
+    meeting = await SqlMeetingRepository(session).add(new_meeting())
+
+    assert meeting.summary_status is SummaryStatus.PENDING
+    assert meeting.summary is None
+
+
+async def test_a_summary_is_stored_with_its_topics_and_prompt_version(
+    session: AsyncSession,
+) -> None:
+    repository = SqlMeetingRepository(session)
+    meeting = await repository.add(new_meeting())
+
+    await repository.save_summary(
+        meeting.id, MeetingSummary("Ship Tuesday.", ("Launch", "QA")), "summary_v1"
+    )
+    session.expire_all()
+
+    stored = await repository.get(meeting.id)
+    assert stored is not None
+    assert (stored.summary, stored.topics) == ("Ship Tuesday.", ("Launch", "QA"))
+    assert stored.summary_status is SummaryStatus.READY
+    version = await session.scalar(
+        select(MeetingRow.extraction_version).where(MeetingRow.id == meeting.id)
+    )
+    assert version == "summary_v1"
+
+
+async def test_only_pending_summaries_of_ready_meetings_count_as_interrupted(
+    session: AsyncSession,
+) -> None:
+    repository = SqlMeetingRepository(session)
+    interrupted = await repository.add(new_meeting("Interrupted"))
+    await repository.set_status(interrupted.id, MeetingStatus.READY)
+    still_processing = await repository.add(new_meeting("Still processing"))
+    done = await repository.add(new_meeting("Done"))
+    await repository.set_status(done.id, MeetingStatus.READY)
+    await repository.set_summary_status(done.id, SummaryStatus.READY)
+
+    assert await repository.fail_interrupted_summaries() == 1
+    session.expire_all()
+
+    statuses = {
+        m.title: m.summary_status
+        for m in [await repository.get(i.id) for i in (interrupted, still_processing, done)]
+        if m is not None
+    }
+    assert statuses == {
+        "Interrupted": SummaryStatus.FAILED,
+        "Still processing": SummaryStatus.PENDING,
+        "Done": SummaryStatus.READY,
+    }

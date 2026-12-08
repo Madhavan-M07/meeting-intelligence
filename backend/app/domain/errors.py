@@ -30,6 +30,14 @@ class MeetingNotFoundError(DomainError):
         super().__init__(f"Meeting {meeting_id} not found")
 
 
+class MeetingNotReadyError(DomainError):
+    """The meeting is still processing, or failed: it has no transcript index to work from."""
+
+    def __init__(self, meeting_id: object) -> None:
+        self.meeting_id = meeting_id
+        super().__init__(f"Meeting {meeting_id} is not ready")
+
+
 class ConversationNotFoundError(DomainError):
     def __init__(self, conversation_id: object) -> None:
         self.conversation_id = conversation_id

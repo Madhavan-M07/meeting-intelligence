@@ -12,11 +12,17 @@ class ConversationService:
         self._conversations = conversations
 
     async def list_conversations(
-        self, limit: int, cursor: str | None = None, title_query: str | None = None
+        self,
+        limit: int,
+        cursor: str | None = None,
+        title_query: str | None = None,
+        meeting_id: UUID | None = None,
     ) -> ConversationPage:
-        """Most recently active first. Raises InvalidCursorError for a cursor we did not make."""
+        """Most recently active first; `meeting_id` keeps the chats about that meeting.
+        Raises InvalidCursorError for a cursor we did not make.
+        """
         query = title_query.strip() if title_query else None
-        return await self._conversations.list_page(limit, cursor, query or None)
+        return await self._conversations.list_page(limit, cursor, query or None, meeting_id)
 
     async def get_conversation(self, conversation_id: UUID) -> ConversationDetail:
         """Every message, oldest first. Raises ConversationNotFoundError."""

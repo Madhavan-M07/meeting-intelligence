@@ -11,6 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.prompts import load_prompt
+from app.ai.router import PROMPT as ROUTER_PROMPT
 from app.config import Settings
 from app.db.meeting_repository import SqlMeetingRepository
 from app.domain.meeting import MeetingStatus, NewMeeting
@@ -74,7 +76,9 @@ def test_router_only_sees_speakers_of_ready_meetings(database_url: str) -> None:
         )
         client.post("/api/v1/chat", json={"question": "Who spoke?"})
 
-    _, _, router_messages = next(call for call in llm.calls if call[0] == "json")
+    # The upload's background summary also calls the model; pick the router's call by its prompt
+    router_prompt = load_prompt(ROUTER_PROMPT)
+    _, _, router_messages = next(call for call in llm.calls if call[1] == router_prompt)
     speakers_line = router_messages[0].text.splitlines()[0]
     assert speakers_line.startswith("Known speakers: ")
     assert speakers_line != "Known speakers: (unknown)"

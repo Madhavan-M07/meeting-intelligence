@@ -36,9 +36,12 @@ async def list_conversations(
     q: Annotated[
         str | None, Query(max_length=MAX_QUERY_LENGTH, description="Title contains")
     ] = None,
+    meeting_id: Annotated[
+        UUID | None, Query(description="Only chats about this meeting (in their scope)")
+    ] = None,
 ) -> ConversationListResponse:
     """Saved conversations, most recently active first."""
-    page = await service.list_conversations(limit, cursor, q)
+    page = await service.list_conversations(limit, cursor, q, meeting_id)
     return ConversationListResponse.from_page(page)
 
 

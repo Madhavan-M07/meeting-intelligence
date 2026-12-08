@@ -3,7 +3,8 @@
 Run with: `uvicorn app.main:create_app --factory`
 """
 
-from collections.abc import AsyncIterator
+import logging
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -13,13 +14,16 @@ from app.ai.embedder import FastEmbedEmbedder
 from app.ai.fallback import FallbackLLMClient, ModelClient
 from app.ai.gemini import GeminiClient
 from app.ai.ollama import OllamaClient
+from app.ai.summarizer import MeetingSummarizer
 from app.api.errors import register_error_handlers
 from app.api.routes import chat, conversations, health, meetings
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory
 from app.db.unit_of_work import SqlUnitOfWork
-from app.services.ports import Embedder, LLMClient
+from app.services.ports import Embedder, LLMClient, UnitOfWork
 from app.services.processing import MeetingProcessor
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -30,11 +34,13 @@ def create_app(
     """`embedder` and `llm` are for tests; by default they are built from settings."""
     settings = settings or get_settings()
     engine = create_engine(settings.database_url)  # lazy: connects on first use
-    owned_llm = None if llm else FallbackLLMClient(_model_clients(settings))
-    llm = llm or owned_llm
+    owned_llm: FallbackLLMClient | None = None
+    if llm is None:
+        llm = owned_llm = FallbackLLMClient(_model_clients(settings))
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await _fail_interrupted_summaries(app.state.unit_of_work)
         yield
         if owned_llm:  # close only what this app created (HTTP connection pools)
             await owned_llm.aclose()
@@ -59,7 +65,7 @@ def create_app(
     app.state.embedder = embedder
     app.state.llm = llm
     app.state.unit_of_work = lambda: SqlUnitOfWork(session_factory)
-    app.state.processor = MeetingProcessor(app.state.unit_of_work, embedder)
+    app.state.processor = MeetingProcessor(app.state.unit_of_work, embedder, MeetingSummarizer(llm))
 
     app.add_middleware(
         CORSMiddleware,
@@ -73,6 +79,21 @@ def create_app(
     app.include_router(chat.router)
     app.include_router(conversations.router)
     return app
+
+
+async def _fail_interrupted_summaries(unit_of_work: Callable[[], UnitOfWork]) -> None:
+    """Background work dies with the process: a summary still `pending` at startup will never
+    finish. Marking it failed lets the UI offer a retry. The database may not be up yet; then
+    this is skipped (the health check reports the database).
+    """
+    try:
+        async with unit_of_work() as uow:
+            count = await uow.meetings.fail_interrupted_summaries()
+    except Exception:
+        logger.warning("Could not check for interrupted summaries at startup", exc_info=True)
+        return
+    if count:
+        logger.warning("%d summaries were interrupted by a restart; marked failed", count)
 
 
 def _model_clients(settings: Settings) -> list[ModelClient]:

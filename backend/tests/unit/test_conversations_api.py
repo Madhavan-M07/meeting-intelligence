@@ -74,3 +74,13 @@ def test_unknown_conversation_is_a_problem_response() -> None:
 
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("application/problem+json")
+
+
+def test_lists_only_the_chats_about_one_meeting() -> None:
+    client, cid = client_with_one_conversation()
+
+    about = client.get(URL, params={"meeting_id": str(MEETING)}).json()["items"]
+    other = client.get(URL, params={"meeting_id": str(UUID(int=8))}).json()["items"]
+
+    assert [item["id"] for item in about] == [str(cid)]
+    assert other == []

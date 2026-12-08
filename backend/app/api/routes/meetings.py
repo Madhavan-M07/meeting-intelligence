@@ -1,4 +1,4 @@
-"""Meeting endpoints. See docs/api.md, sections 1-4."""
+"""Meeting endpoints. See docs/api.md, sections 1-4 and 4b."""
 
 from datetime import date
 from typing import Annotated, Any
@@ -107,6 +107,31 @@ async def get_meeting(
     meeting_id: UUID, service: Annotated[MeetingService, Depends(get_meeting_service)]
 ) -> MeetingDetailResponse:
     """One meeting with status, summary and talk time per speaker. Polled while processing."""
+    return MeetingDetailResponse.from_detail(await service.get_meeting(meeting_id))
+
+
+@router.post(
+    "/{meeting_id}/summary",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=MeetingDetailResponse,
+    responses={
+        status.HTTP_404_NOT_FOUND: {"description": "No such meeting", **_PROBLEM},
+        status.HTTP_409_CONFLICT: {"description": "Meeting is not ready", **_PROBLEM},
+    },
+)
+async def write_summary(
+    meeting_id: UUID,
+    service: Annotated[MeetingService, Depends(get_meeting_service)],
+    processor: Annotated[MeetingProcessor, Depends(get_meeting_processor)],
+    background: BackgroundTasks,
+) -> MeetingDetailResponse:
+    """(Re)write the meeting's summary in the background, e.g. after it failed.
+
+    Returns the meeting with `summary_status: pending`; poll `GET /api/v1/meetings/{id}`.
+    If a summary is already being written, nothing new is started.
+    """
+    if await service.request_summary(meeting_id):
+        background.add_task(processor.summarize, meeting_id)
     return MeetingDetailResponse.from_detail(await service.get_meeting(meeting_id))
 
 

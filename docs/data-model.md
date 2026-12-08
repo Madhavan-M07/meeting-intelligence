@@ -61,6 +61,7 @@ CREATE TYPE meeting_status     AS ENUM ('processing', 'ready', 'failed');
 CREATE TYPE source_format      AS ENUM ('txt', 'vtt');
 CREATE TYPE action_item_status AS ENUM ('open', 'done', 'dismissed');
 CREATE TYPE message_role       AS ENUM ('user', 'assistant');
+CREATE TYPE summary_status     AS ENUM ('pending', 'ready', 'failed');
 
 -- One uploaded transcript
 CREATE TABLE meetings (
@@ -75,6 +76,7 @@ CREATE TABLE meetings (
     summary            text,                      -- filled by extraction
     topics             text[] NOT NULL DEFAULT '{}',
     extraction_version text,                      -- prompt version that produced summary/outcomes
+    summary_status     summary_status NOT NULL DEFAULT 'pending',  -- written after `ready`; failed = retry
     created_at         timestamptz NOT NULL DEFAULT now(),
     updated_at         timestamptz NOT NULL DEFAULT now()
 );

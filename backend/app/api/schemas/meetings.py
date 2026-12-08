@@ -3,7 +3,14 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.domain.meeting import Meeting, MeetingDetail, MeetingPage, MeetingStatus, SpeakerStats
+from app.domain.meeting import (
+    Meeting,
+    MeetingDetail,
+    MeetingPage,
+    MeetingStatus,
+    SpeakerStats,
+    SummaryStatus,
+)
 from app.domain.transcript import UtterancePage
 from app.services.ingestion import UploadedMeeting
 
@@ -37,6 +44,9 @@ class MeetingListItem(BaseModel):
     error: str | None
     duration_s: float
     speakers: list[str]
+    summary: str | None
+    summary_status: SummaryStatus
+    conversation_count: int
     created_at: datetime
 
     @classmethod
@@ -49,6 +59,9 @@ class MeetingListItem(BaseModel):
             error=meeting.error,
             duration_s=meeting.duration_s,
             speakers=list(meeting.speakers),
+            summary=meeting.summary,
+            summary_status=meeting.summary_status,
+            conversation_count=meeting.conversation_count,
             created_at=meeting.created_at,
         )
 
@@ -90,6 +103,7 @@ class MeetingDetailResponse(BaseModel):
     error: str | None
     duration_s: float
     summary: str | None
+    summary_status: SummaryStatus
     topics: list[str]
     speakers: list[SpeakerStatsResponse]
     created_at: datetime
@@ -106,6 +120,7 @@ class MeetingDetailResponse(BaseModel):
             error=meeting.error,
             duration_s=meeting.duration_s,
             summary=meeting.summary,
+            summary_status=meeting.summary_status,
             topics=list(meeting.topics),
             speakers=[SpeakerStatsResponse.from_stats(s) for s in detail.speakers],
             created_at=meeting.created_at,

@@ -15,6 +15,22 @@ class MeetingStatus(StrEnum):
     FAILED = "failed"
 
 
+class SummaryStatus(StrEnum):
+    """The summary is written after the meeting is `ready`, so asking never waits for it."""
+
+    PENDING = "pending"
+    READY = "ready"
+    FAILED = "failed"  # the model failed, or the server restarted while writing it
+
+
+@dataclass(frozen=True, slots=True)
+class MeetingSummary:
+    """A short overview of one meeting and its main topics (ADR 0006)."""
+
+    text: str
+    topics: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class NewMeeting:
     """What is stored when a transcript is uploaded, before any background processing."""
@@ -36,10 +52,12 @@ class Meeting:
     error: str | None  # set when status is FAILED
     duration_s: float
     speakers: tuple[str, ...]  # in order of first appearance
-    summary: str | None  # filled by extraction
+    summary: str | None  # filled after indexing; see summary_status
     topics: tuple[str, ...]
+    summary_status: SummaryStatus
     created_at: datetime
     updated_at: datetime
+    conversation_count: int = 0  # saved chats about this meeting (in their scope)
 
 
 @dataclass(frozen=True, slots=True)

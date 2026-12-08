@@ -16,7 +16,15 @@ from app.domain.conversation import (
     Exchange,
     StoredMessage,
 )
-from app.domain.meeting import Meeting, MeetingPage, MeetingStatus, NewMeeting, SpeakerTalkTime
+from app.domain.meeting import (
+    Meeting,
+    MeetingPage,
+    MeetingStatus,
+    MeetingSummary,
+    NewMeeting,
+    SpeakerTalkTime,
+    SummaryStatus,
+)
 from app.domain.routing import RoutedQuestion
 from app.domain.transcript import Utterance, UtterancePage
 
@@ -48,6 +56,14 @@ class MeetingRepository(Protocol):
         self, meeting_id: UUID, status: MeetingStatus, error: str | None = None
     ) -> None: ...
 
+    async def set_summary_status(self, meeting_id: UUID, status: SummaryStatus) -> None: ...
+
+    async def save_summary(
+        self, meeting_id: UUID, summary: MeetingSummary, version: str
+    ) -> None: ...
+
+    async def fail_interrupted_summaries(self) -> int: ...
+
 
 class ChunkRepository(Protocol):
     async def replace_for_meeting(
@@ -69,7 +85,11 @@ class ConversationRepository(Protocol):
     ) -> tuple[StoredMessage, ...]: ...
 
     async def list_page(
-        self, limit: int, cursor: str | None = None, title_query: str | None = None
+        self,
+        limit: int,
+        cursor: str | None = None,
+        title_query: str | None = None,
+        meeting_id: UUID | None = None,
     ) -> ConversationPage: ...
 
     async def save_exchange(self, exchange: Exchange) -> None: ...
@@ -140,6 +160,19 @@ class QuestionRouter(Protocol):
         self, question: str, history: Sequence[ChatMessage], known_speakers: Sequence[str]
     ) -> RoutedQuestion:
         """Never raises: falls back to a plain search route."""
+        ...
+
+
+class Summarizer(Protocol):
+    @property
+    def version(self) -> str:
+        """The prompt version, stored with each summary (ADR 0006)."""
+        ...
+
+    async def summarize(self, utterances: Sequence[Utterance]) -> MeetingSummary | None:
+        """None when the model's reply has no usable summary. Raises DependencyUnavailableError
+        when no model answers.
+        """
         ...
 
 

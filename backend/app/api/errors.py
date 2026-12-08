@@ -16,6 +16,7 @@ from app.domain.errors import (
     DomainError,
     InvalidCursorError,
     MeetingNotFoundError,
+    MeetingNotReadyError,
     TranscriptFormatError,
     UnsupportedFileTypeError,
     UploadTooLargeError,
@@ -46,6 +47,9 @@ _KINDS: dict[type[DomainError], _ProblemKind] = {
     ),
     MeetingNotFoundError: _ProblemKind(
         status.HTTP_404_NOT_FOUND, "meeting-not-found", "Meeting not found"
+    ),
+    MeetingNotReadyError: _ProblemKind(
+        status.HTTP_409_CONFLICT, "meeting-not-ready", "Meeting is not ready"
     ),
     ConversationNotFoundError: _ProblemKind(
         status.HTTP_404_NOT_FOUND, "conversation-not-found", "Conversation not found"

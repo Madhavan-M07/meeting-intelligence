@@ -19,7 +19,15 @@ from app.domain.conversation import (
     conversation_title,
 )
 from app.domain.errors import DependencyUnavailableError
-from app.domain.meeting import Meeting, MeetingPage, MeetingStatus, NewMeeting, SpeakerTalkTime
+from app.domain.meeting import (
+    Meeting,
+    MeetingPage,
+    MeetingStatus,
+    MeetingSummary,
+    NewMeeting,
+    SpeakerTalkTime,
+    SummaryStatus,
+)
 from app.domain.routing import Route, RoutedQuestion
 from app.domain.transcript import Transcript, Utterance, UtterancePage
 
@@ -29,6 +37,7 @@ class FakeMeetingRepository:
         self.meetings: dict[UUID, Meeting] = {}
         self.added: list[NewMeeting] = []
         self.transcripts: dict[UUID, Transcript] = {}
+        self.summary_versions: dict[UUID, str] = {}
 
     async def add(self, new: NewMeeting) -> Meeting:
         now = datetime.now(UTC)
@@ -44,6 +53,7 @@ class FakeMeetingRepository:
             speakers=tuple(new.transcript.speakers),
             summary=None,
             topics=(),
+            summary_status=SummaryStatus.PENDING,
             created_at=now,
             updated_at=now,
         )
@@ -110,6 +120,28 @@ class FakeMeetingRepository:
         self, meeting_id: UUID, status: MeetingStatus, error: str | None = None
     ) -> None:
         self.meetings[meeting_id] = replace(self.meetings[meeting_id], status=status, error=error)
+
+    async def set_summary_status(self, meeting_id: UUID, status: SummaryStatus) -> None:
+        self.meetings[meeting_id] = replace(self.meetings[meeting_id], summary_status=status)
+
+    async def save_summary(self, meeting_id: UUID, summary: MeetingSummary, version: str) -> None:
+        self.summary_versions[meeting_id] = version
+        self.meetings[meeting_id] = replace(
+            self.meetings[meeting_id],
+            summary=summary.text,
+            topics=summary.topics,
+            summary_status=SummaryStatus.READY,
+        )
+
+    async def fail_interrupted_summaries(self) -> int:
+        interrupted = [
+            m
+            for m in self.meetings.values()
+            if m.status is MeetingStatus.READY and m.summary_status is SummaryStatus.PENDING
+        ]
+        for m in interrupted:
+            await self.set_summary_status(m.id, SummaryStatus.FAILED)
+        return len(interrupted)
 
 
 class FakeChunkRepository:
@@ -180,12 +212,17 @@ class FakeConversationRepository:
         return tuple(self.messages[conversation_id][-limit:])
 
     async def list_page(
-        self, limit: int, cursor: str | None = None, title_query: str | None = None
+        self,
+        limit: int,
+        cursor: str | None = None,
+        title_query: str | None = None,
+        meeting_id: UUID | None = None,
     ) -> ConversationPage:
         matching = [
             c
             for c in self.conversations.values()
-            if not title_query or title_query.lower() in c.title.lower()
+            if (not title_query or title_query.lower() in c.title.lower())
+            and (meeting_id is None or meeting_id in (c.scope_meeting_ids or ()))
         ]
         newest = sorted(matching, key=lambda c: c.updated_at, reverse=True)[:limit]
         return ConversationPage(
@@ -256,14 +293,37 @@ class FakeUnitOfWork:
             self.rollbacks += 1
 
 
+class FakeSummarizer:
+    """Returns a fixed summary; `empty` = no usable reply; `fail` raises like every model down."""
+
+    def __init__(self, empty: bool = False, fail: bool = False) -> None:
+        self.summary = None if empty else MeetingSummary("Ship Friday if QA agrees.", ("QA",))
+        self.fail = fail
+        self.inputs: list[list[Utterance]] = []
+
+    @property
+    def version(self) -> str:
+        return "fake_summary_v1"
+
+    async def summarize(self, utterances: Sequence[Utterance]) -> MeetingSummary | None:
+        self.inputs.append(list(utterances))
+        if self.fail:
+            raise DependencyUnavailableError("llm")
+        return self.summary
+
+
 class FakeProcessor:
-    """Records which meetings were scheduled for background processing."""
+    """Records which meetings were scheduled for background processing or a new summary."""
 
     def __init__(self) -> None:
         self.processed: list[UUID] = []
+        self.summarized: list[UUID] = []
 
     async def process(self, meeting_id: UUID) -> None:
         self.processed.append(meeting_id)
+
+    async def summarize(self, meeting_id: UUID) -> None:
+        self.summarized.append(meeting_id)
 
 
 class FakeLLMClient:

@@ -4,20 +4,23 @@ Methods don't commit: the caller owns the transaction (see `get_session` in app/
 """
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import cast
 from uuid import UUID
 
 from sqlalchemy import func, insert, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import MeetingRow, UtteranceRow
+from app.db.models import ConversationRow, MeetingRow, UtteranceRow
 from app.db.query_helpers import decode_cursor, encode_cursor, escape_like
 from app.domain.meeting import (
     Meeting,
     MeetingPage,
     MeetingStatus,
+    MeetingSummary,
     NewMeeting,
     SpeakerTalkTime,
+    SummaryStatus,
 )
 from app.domain.transcript import SourceFormat, Utterance, UtterancePage
 
@@ -84,9 +87,16 @@ class SqlMeetingRepository:
 
         page, has_more = rows[:limit], len(rows) > limit
         next_cursor = encode_cursor(page[-1].created_at, page[-1].id) if has_more else None
-        speakers = await self._speakers_by_meeting([r.id for r in page])
+        ids = [r.id for r in page]
+        speakers = await self._speakers_by_meeting(ids)
+        chats = await self._conversation_counts(ids)
         return MeetingPage(
-            items=tuple(_to_meeting(r, speakers.get(r.id, ())) for r in page),
+            items=tuple(
+                replace(
+                    _to_meeting(r, speakers.get(r.id, ())), conversation_count=chats.get(r.id, 0)
+                )
+                for r in page
+            ),
             next_cursor=next_cursor,
         )
 
@@ -174,6 +184,56 @@ class SqlMeetingRepository:
             .values(status=status.value, error=error, updated_at=func.now())
         )
 
+    async def set_summary_status(self, meeting_id: UUID, status: SummaryStatus) -> None:
+        await self._session.execute(
+            update(MeetingRow)
+            .where(MeetingRow.id == meeting_id)
+            .values(summary_status=status.value, updated_at=func.now())
+        )
+
+    async def save_summary(self, meeting_id: UUID, summary: MeetingSummary, version: str) -> None:
+        """Store the summary and topics, with the prompt version that wrote them."""
+        await self._session.execute(
+            update(MeetingRow)
+            .where(MeetingRow.id == meeting_id)
+            .values(
+                summary=summary.text,
+                topics=list(summary.topics),
+                extraction_version=version,
+                summary_status=SummaryStatus.READY.value,
+                updated_at=func.now(),
+            )
+        )
+
+    async def fail_interrupted_summaries(self) -> int:
+        """At startup: summaries still `pending` on a ready meeting were being written by a
+        process that has stopped. Mark them failed so they can be retried. Returns how many.
+        """
+        result = await self._session.execute(
+            update(MeetingRow)
+            .where(
+                MeetingRow.status == MeetingStatus.READY.value,
+                MeetingRow.summary_status == SummaryStatus.PENDING.value,
+            )
+            .values(summary_status=SummaryStatus.FAILED.value, updated_at=func.now())
+            .returning(MeetingRow.id)
+        )
+        return len(result.all())
+
+    async def _conversation_counts(self, meeting_ids: list[UUID]) -> dict[UUID, int]:
+        """Saved conversations whose scope includes each meeting. One query for all meetings."""
+        if not meeting_ids:
+            return {}
+        scoped = select(
+            func.unnest(ConversationRow.scope_meeting_ids).label("meeting_id")
+        ).subquery()
+        rows = await self._session.execute(
+            select(scoped.c.meeting_id, func.count())
+            .where(scoped.c.meeting_id.in_(meeting_ids))
+            .group_by(scoped.c.meeting_id)
+        )
+        return {meeting_id: count for meeting_id, count in rows}
+
     async def _speakers_by_meeting(self, meeting_ids: list[UUID]) -> dict[UUID, tuple[str, ...]]:
         """Speaker names per meeting, in order of first appearance. One query for all meetings."""
         if not meeting_ids:
@@ -210,6 +270,7 @@ def _to_meeting(row: MeetingRow, speakers: tuple[str, ...]) -> Meeting:
         speakers=speakers,
         summary=row.summary,
         topics=tuple(row.topics),
+        summary_status=SummaryStatus(row.summary_status),
         created_at=row.created_at,
         updated_at=row.updated_at,
     )

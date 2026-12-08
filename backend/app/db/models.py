@@ -37,6 +37,7 @@ NAMING_CONVENTION = {
 MEETING_STATUS = ENUM("processing", "ready", "failed", name="meeting_status", create_type=False)
 SOURCE_FORMAT = ENUM("txt", "vtt", name="source_format", create_type=False)
 MESSAGE_ROLE = ENUM("user", "assistant", name="message_role", create_type=False)
+SUMMARY_STATUS = ENUM("pending", "ready", "failed", name="summary_status", create_type=False)
 
 # Vector size of the embedding model (ADR 0002). A different model needs a migration and a re-index.
 EMBEDDING_DIMENSION = 384
@@ -62,6 +63,7 @@ class MeetingRow(Base):
     summary: Mapped[str | None] = mapped_column(Text)
     topics: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     extraction_version: Mapped[str | None] = mapped_column(Text)
+    summary_status: Mapped[str] = mapped_column(SUMMARY_STATUS, server_default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

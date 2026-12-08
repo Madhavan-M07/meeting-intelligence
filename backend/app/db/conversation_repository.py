@@ -59,9 +59,15 @@ class SqlConversationRepository:
         return tuple(_to_message(r) for r in reversed(rows))
 
     async def list_page(
-        self, limit: int, cursor: str | None = None, title_query: str | None = None
+        self,
+        limit: int,
+        cursor: str | None = None,
+        title_query: str | None = None,
+        meeting_id: UUID | None = None,
     ) -> ConversationPage:
-        """Most recently active first. Pass the returned `next_cursor` for the following page."""
+        """Most recently active first. Pass the returned `next_cursor` for the following page.
+        `meeting_id` keeps the conversations about that meeting (it is in their scope).
+        """
         query = select(ConversationRow).order_by(
             ConversationRow.updated_at.desc(), ConversationRow.id.desc()
         )
@@ -69,6 +75,8 @@ class SqlConversationRepository:
             query = query.where(
                 ConversationRow.title.ilike(f"%{escape_like(title_query)}%", escape="\\")
             )
+        if meeting_id is not None:
+            query = query.where(ConversationRow.scope_meeting_ids.contains([meeting_id]))
         if cursor is not None:
             updated_at, conversation_id = decode_cursor(cursor)
             query = query.where(
