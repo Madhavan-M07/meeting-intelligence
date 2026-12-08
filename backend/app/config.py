@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     # Async SQLAlchemy URL. The default matches `docker compose up db` with the .env.example values.
     database_url: str = "postgresql+asyncpg://meetings:meetings@localhost:5432/meetings"
+    # Largest transcript upload accepted (docs/product-spec.md: 5 MB)
+    max_upload_bytes: int = 5 * 1024 * 1024
 
 
 @lru_cache

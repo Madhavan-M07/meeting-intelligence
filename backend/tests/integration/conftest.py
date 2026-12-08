@@ -25,11 +25,6 @@ TEST_DATABASE_URL = os.environ.get(
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 async def _create_database_if_missing(url: str) -> None:
     target = make_url(url)
     admin = create_async_engine(
