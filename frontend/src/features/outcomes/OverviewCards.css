@@ -1,0 +1,128 @@
+.overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4);
+}
+
+.overview__topics {
+  grid-column: 1 / -1;
+}
+
+.overview__summary {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.ask-instead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  height: 100%;
+}
+
+.ask-instead p {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.ask-instead__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s var(--ease);
+}
+
+.ask-instead__button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.ask-instead__button:disabled,
+.topic:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.talk-time {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk-time li {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.talk-time__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.talk-time__row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.86rem;
+}
+
+.talk-time__name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.talk-time__bar {
+  height: 5px;
+  margin: 4px 0 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-hover);
+}
+
+.talk-time__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.6s var(--ease);
+}
+
+.talk-time__detail {
+  font-size: 0.75rem;
+}
+
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.topic {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.topic:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
