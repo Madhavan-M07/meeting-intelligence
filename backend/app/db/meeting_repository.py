@@ -3,10 +3,7 @@
 Methods don't commit: the caller owns the transaction (see `get_session` in app/api/deps.py).
 """
 
-import base64
-import binascii
 from collections.abc import Sequence
-from datetime import datetime
 from typing import cast
 from uuid import UUID
 
@@ -14,7 +11,7 @@ from sqlalchemy import func, insert, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import MeetingRow, UtteranceRow
-from app.domain.errors import InvalidCursorError
+from app.db.query_helpers import decode_cursor, encode_cursor, escape_like
 from app.domain.meeting import (
     Meeting,
     MeetingPage,
@@ -23,8 +20,6 @@ from app.domain.meeting import (
     SpeakerTalkTime,
 )
 from app.domain.transcript import SourceFormat, Utterance, UtterancePage
-
-_CURSOR_SEPARATOR = "|"
 
 
 class SqlMeetingRepository:
@@ -78,17 +73,17 @@ class SqlMeetingRepository:
         query = select(MeetingRow).order_by(MeetingRow.created_at.desc(), MeetingRow.id.desc())
         if title_query:
             query = query.where(
-                MeetingRow.title.ilike(f"%{_escape_like(title_query)}%", escape="\\")
+                MeetingRow.title.ilike(f"%{escape_like(title_query)}%", escape="\\")
             )
         if cursor is not None:
-            created_at, meeting_id = _decode_cursor(cursor)
+            created_at, meeting_id = decode_cursor(cursor)
             query = query.where(
                 tuple_(MeetingRow.created_at, MeetingRow.id) < tuple_(created_at, meeting_id)
             )
         rows = (await self._session.scalars(query.limit(limit + 1))).all()
 
         page, has_more = rows[:limit], len(rows) > limit
-        next_cursor = _encode_cursor(page[-1]) if has_more else None
+        next_cursor = encode_cursor(page[-1].created_at, page[-1].id) if has_more else None
         speakers = await self._speakers_by_meeting([r.id for r in page])
         return MeetingPage(
             items=tuple(_to_meeting(r, speakers.get(r.id, ())) for r in page),
@@ -107,7 +102,7 @@ class SqlMeetingRepository:
         )
         if text_query:
             query = query.where(
-                UtteranceRow.text.ilike(f"%{_escape_like(text_query)}%", escape="\\")
+                UtteranceRow.text.ilike(f"%{escape_like(text_query)}%", escape="\\")
             )
         rows = (await self._session.scalars(query)).all()
 
@@ -218,22 +213,3 @@ def _to_meeting(row: MeetingRow, speakers: tuple[str, ...]) -> Meeting:
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
-
-
-def _escape_like(text: str) -> str:
-    """Make %, _ and backslash in user input match literally in a LIKE pattern."""
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def _encode_cursor(row: MeetingRow) -> str:
-    raw = f"{row.created_at.isoformat()}{_CURSOR_SEPARATOR}{row.id}"
-    return base64.urlsafe_b64encode(raw.encode()).decode()
-
-
-def _decode_cursor(cursor: str) -> tuple[datetime, UUID]:
-    try:
-        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
-        created_at, meeting_id = raw.split(_CURSOR_SEPARATOR)
-        return datetime.fromisoformat(created_at), UUID(meeting_id)
-    except (binascii.Error, UnicodeDecodeError, ValueError) as error:
-        raise InvalidCursorError("invalid pagination cursor") from error

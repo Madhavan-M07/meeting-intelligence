@@ -5,9 +5,11 @@ Only the tables used so far exist here. The rest arrive with the milestones that
 
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    Boolean,
     Computed,
     Date,
     DateTime,
@@ -20,7 +22,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, ENUM, REAL, TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, ENUM, JSONB, REAL, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Predictable constraint names, so migrations can refer to them
@@ -34,6 +36,7 @@ NAMING_CONVENTION = {
 
 MEETING_STATUS = ENUM("processing", "ready", "failed", name="meeting_status", create_type=False)
 SOURCE_FORMAT = ENUM("txt", "vtt", name="source_format", create_type=False)
+MESSAGE_ROLE = ENUM("user", "assistant", name="message_role", create_type=False)
 
 # Vector size of the embedding model (ADR 0002). A different model needs a migration and a re-index.
 EMBEDDING_DIMENSION = 384
@@ -118,3 +121,39 @@ class ChunkRow(Base):
     tsv: Mapped[str] = mapped_column(
         TSVECTOR, Computed("to_tsvector('english', text)", persisted=True)
     )
+
+
+class ConversationRow(Base):
+    """A saved chat (episodic memory). `updated_at` moves with every new message."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (Index("ix_conversations_updated", "updated_at", "id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    title: Mapped[str] = mapped_column(Text)
+    scope_meeting_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(UUID))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MessageRow(Base):
+    __tablename__ = "messages"
+    # Also the index for reading a conversation in order.
+    __table_args__ = (UniqueConstraint("conversation_id", "position"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    # Order within the conversation;
+    # created_at can tie, because a question and its answer are saved together.
+    position: Mapped[int] = mapped_column(Integer)
+    role: Mapped[str] = mapped_column(MESSAGE_ROLE)
+    content: Mapped[str] = mapped_column(Text)
+    citations: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)  # assistant only
+    answered: Mapped[bool | None] = mapped_column(Boolean)  # assistant only
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
