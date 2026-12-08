@@ -1,0 +1,55 @@
+name: meeting-intelligence
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-meetings}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-meetings}
+      POSTGRES_DB: ${POSTGRES_DB:-meetings}
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-meetings}:${POSTGRES_PASSWORD:-meetings}@db:5432/${POSTGRES_DB:-meetings}
+      # Ollama runs on the host machine, not in a container
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+    # Dev: apply migrations, then serve with reload on code changes (source mounted below)
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --reload"]
+    volumes:
+      - ./backend/app:/app/app
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # needed on Linux; built in on Docker Desktop
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_PROXY_TARGET: http://backend:8000
+    volumes:
+      - ./frontend/src:/app/src
+    ports:
+      - "5173:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db-data:
