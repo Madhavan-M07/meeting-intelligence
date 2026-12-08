@@ -1,0 +1,7 @@
+Meeting notes from the retro
+[00:00:05] Priya: Let's start the retro.
+[00:00:12] This line has no speaker label.
+[00:00:20] Bob: What went well this sprint?
+[00:00:09] Chen: This timestamp goes backwards.
+[00:12:99] Sara: This timestamp is invalid.
+[00:00:40] Priya: Okay, thanks everyone.

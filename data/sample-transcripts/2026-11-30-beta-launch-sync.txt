@@ -1,0 +1,35 @@
+[00:00:04] Priya: Okay, let's get started. Main goal today is to decide if the beta ships this Friday, December 4th.
+[00:00:15] Priya: Chen, where are we on the login bug?
+[00:00:21] Chen: JIRA-142 is still open. Users with SSO accounts get logged out after about ten minutes.
+We know it's the token refresh, I just haven't found where the refresh fails yet.
+[00:00:41] Priya: Is that a blocker for the beta?
+[00:00:45] Chen: I'd say yes. Most of the beta customers use SSO, so they'd hit it on day one.
+[00:00:58] Bob: Agreed, we can't ship with that. It'll flood support.
+[00:01:06] Priya: How long do you need, Chen?
+[00:01:10] Chen: I think I can have a fix by Wednesday if nothing else lands on my plate.
+[00:01:22] Priya: Okay. Bob, how does QA look?
+[00:01:27] Bob: Honestly, tight. We have the regression suite automated, but the new onboarding flow has no test plan yet.
+[00:01:40] Bob: If the fix lands Wednesday I need at least two full days to test it properly. That puts us at Friday at best.
+[00:01:55] Sara: The onboarding screens also still have the old copy on step two. I can update them by Tuesday.
+[00:02:06] Priya: So realistically Friday only works if everything goes right.
+[00:02:12] Bob: Yes. QA capacity is the real risk here, not the code.
+[00:02:20] Chen: [laughs] Thanks, Bob.
+[00:02:23] Bob: You know what I mean.
+[00:02:27] Priya: Let's make a decision then. We target Friday, December 4th for the beta, but only if JIRA-142 is fixed and verified by Thursday.
+[00:02:40] Priya: If it slips, we move to the following Monday. No shipping with a known login bug.
+[00:02:48] Chen: That works for me.
+[00:02:50] Bob: Works for me too.
+[00:02:53] Sara: Fine by me.
+[00:02:57] Priya: Good. Action items. Chen, you own the fix for JIRA-142, target Wednesday.
+[00:03:05] Chen: Got it.
+[00:03:07] Priya: Bob, can you write the test plan for the onboarding flow and have it ready by Thursday?
+[00:03:14] Bob: Yes, I'll have it by Thursday.
+[00:03:17] Priya: Sara, updated onboarding copy by Tuesday.
+[00:03:21] Sara: Will do. I'll share the screens in the design channel.
+[00:03:27] Priya: And I'll email the beta customers on Thursday to confirm the date, once we know whether the fix is verified.
+[00:03:38] Bob: One more thing. Can we get a second person on QA next week? Even part-time.
+[00:03:45] Priya: I'll raise it with Aisha at planning on Wednesday. No promises.
+[00:03:52] Chen: Should we also add monitoring for session timeouts? So we see it if it happens again.
+[00:04:00] Priya: Good idea. Chen, add a dashboard alert for unexpected logouts after the fix.
+[00:04:07] Chen: Sure, after the fix.
+[00:04:10] Priya: Anything else? No? Great, thanks everyone.

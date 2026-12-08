@@ -1,0 +1,26 @@
+[00:00:03] Aisha: Thanks for joining. Two things today: the beta status and Q1 priorities.
+[00:00:11] Aisha: Priya, quick beta update first.
+[00:00:15] Priya: Chen found the cause of JIRA-142 yesterday, but the fix touches the auth library, so it needs more testing than we planned.
+[00:00:28] Chen: The token refresh was using the wrong expiry field. The fix is small, but every login path goes through it.
+[00:00:40] Priya: So Friday is off. We're moving the beta launch to Monday, December 7th. That's the fallback we agreed on Monday.
+[00:00:52] Aisha: Okay. I'd rather ship Monday and be safe. Agreed.
+[00:00:58] Marco: Does that change anything for customers?
+[00:01:02] Priya: I'll email them today instead of Thursday with the new date.
+[00:01:08] Marco: Good. Two of them asked me about pricing after the beta, by the way.
+[00:01:14] Aisha: Pricing stays the same through the beta. We'll revisit it in February with real usage data.
+[00:01:23] Marco: Okay, I'll tell them that.
+[00:01:26] Aisha: Now Q1. I want us to commit to one big thing, not five half-done things.
+[00:01:35] Marco: From sales, the number one request is still SSO for enterprise customers. We lost two deals over it last quarter.
+[00:01:45] Chen: We already have a partial SSO integration because of the auth work. I think SAML support is maybe six weeks.
+[00:01:56] Aisha: Then SSO is the Q1 priority. Everything else is second.
+[00:02:02] Priya: Agreed. I'd also like the analytics dashboard, but it can wait.
+[00:02:09] Aisha: It waits. Chen, can you write a design doc for SAML SSO?
+[00:02:14] Chen: Yes. I'll have a draft by December 15th.
+[00:02:19] Aisha: Great. Marco, can you collect the top five feature requests from customers so we're not guessing for Q2?
+[00:02:27] Marco: Sure, I'll have the list by end of next week.
+[00:02:32] Priya: One more thing from Bob. QA is stretched. He asked for a second person, even part-time.
+[00:02:41] Aisha: I can approve a QA contractor for three months. Not a full-time hire yet.
+[00:02:48] Priya: That would help a lot.
+[00:02:50] Aisha: I'll post the contractor role by Friday.
+[00:02:55] Marco: So to summarize: beta on December 7th, SSO is the Q1 focus, a QA contractor, and pricing unchanged for the beta.
+[00:03:05] Aisha: Correct. Thanks all.
