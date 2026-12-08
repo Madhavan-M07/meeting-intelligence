@@ -1,0 +1,178 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  animation: rise-in 0.25s var(--ease);
+}
+
+.page--centered {
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-8);
+  text-align: center;
+}
+
+.page__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.page__header p {
+  margin: 0;
+}
+
+.page__title {
+  font-size: 1.6rem;
+}
+
+/* Dashboard: upload + ask on the left, the meeting list on the right. */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 1.8fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.dashboard-grid__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ask-across {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.ask-across input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.ask-across input:focus {
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+/* Ask AI: the chat fills the window below the title. */
+.ask-page {
+  height: calc(100vh - var(--header-height) - 2 * var(--space-6));
+  min-height: 480px;
+}
+
+.ask-page__chat {
+  flex: 1;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+}
+
+/* Meeting detail: the transcript on the left, the Ask panel on the right (as in the design). */
+.meeting-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 440px);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.meeting-grid__chat {
+  position: sticky;
+  top: calc(var(--header-height) + var(--space-4));
+  height: calc(100vh - var(--header-height) - 2 * var(--space-4));
+  max-height: 820px;
+}
+
+@media (max-width: 1100px) {
+  .dashboard-grid,
+  .meeting-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .meeting-grid__chat {
+    position: static;
+    height: 600px;
+  }
+}
+
+/* Memory: the four kinds of memory, then tabs. */
+.memory-types {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.memory-type {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.memory-type__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.memory-type__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.memory-type__name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.memory-type__value {
+  font-size: 1.2rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.memory-type p {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.memory-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.memory-note {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 1100px) {
+  .memory-types {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .memory-types {
+    grid-template-columns: 1fr;
+  }
+}
