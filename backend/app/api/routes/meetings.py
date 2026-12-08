@@ -1,17 +1,38 @@
-"""Meeting endpoints. See docs/api.md, sections 1-3."""
+"""Meeting endpoints. See docs/api.md, sections 1-4."""
 
 from datetime import date
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 
-from app.api.deps import get_ingestion_service, get_meeting_service, get_settings
+from app.api.deps import (
+    get_ingestion_service,
+    get_meeting_processor,
+    get_meeting_service,
+    get_settings,
+)
 from app.api.errors import PROBLEM_JSON
-from app.api.schemas.meetings import MeetingDetailResponse, MeetingListResponse, UploadResponse
+from app.api.schemas.meetings import (
+    MeetingDetailResponse,
+    MeetingListResponse,
+    UploadResponse,
+    UtteranceListResponse,
+)
 from app.config import Settings
 from app.services.ingestion import IngestionService
 from app.services.meetings import MeetingService
+from app.services.processing import MeetingProcessor
 
 MAX_TITLE_LENGTH = 200
 # Pagination limits from docs/api.md (Conventions)
@@ -40,14 +61,21 @@ async def upload_meeting(
     file: Annotated[UploadFile, File(description="Transcript: .txt or .vtt, at most 5 MB")],
     service: Annotated[IngestionService, Depends(get_ingestion_service)],
     settings: Annotated[Settings, Depends(get_settings)],
+    processor: Annotated[MeetingProcessor, Depends(get_meeting_processor)],
+    background: BackgroundTasks,
     response: Response,
     title: Annotated[str | None, Form(max_length=MAX_TITLE_LENGTH)] = None,
     meeting_date: Annotated[date | None, Form()] = None,
 ) -> UploadResponse:
-    """Upload a transcript. It is parsed now; summary and indexing follow in the background."""
+    """Upload a transcript. It is parsed and stored now; indexing follows in the background.
+
+    Poll `GET /api/v1/meetings/{id}` until `status` is `ready` (or `failed`, with `error`).
+    """
     # Read one byte past the limit: enough to detect "too large" without loading a huge file
     content = await file.read(settings.max_upload_bytes + 1)
     uploaded = await service.upload(content, file.filename or "", title, meeting_date)
+    # Runs after the response is sent, i.e. after the upload transaction has committed
+    background.add_task(processor.process, uploaded.meeting.id)
     response.headers["Location"] = f"{router.prefix}/{uploaded.meeting.id}"
     return UploadResponse.from_uploaded(uploaded)
 
@@ -80,3 +108,24 @@ async def get_meeting(
 ) -> MeetingDetailResponse:
     """One meeting with status, summary and talk time per speaker. Polled while processing."""
     return MeetingDetailResponse.from_detail(await service.get_meeting(meeting_id))
+
+
+@router.get(
+    "/{meeting_id}/utterances",
+    response_model=UtteranceListResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"description": "No such meeting", **_PROBLEM}},
+)
+async def list_utterances(
+    meeting_id: UUID,
+    service: Annotated[MeetingService, Depends(get_meeting_service)],
+    from_seq: Annotated[
+        int, Query(ge=0, description="First line to return; `next_cursor` of the previous page")
+    ] = 0,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    q: Annotated[
+        str | None, Query(max_length=MAX_TITLE_LENGTH, description="Text contains")
+    ] = None,
+) -> UtteranceListResponse:
+    """Transcript lines in order. Use `from_seq` to load the lines around a cited one."""
+    page = await service.list_utterances(meeting_id, from_seq, limit, q)
+    return UtteranceListResponse.from_page(page)

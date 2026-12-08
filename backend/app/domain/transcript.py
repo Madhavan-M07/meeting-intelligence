@@ -40,3 +40,17 @@ class Transcript:
             (u.end_s if u.end_s is not None else u.start_s for u in self.utterances),
             default=0.0,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class UtterancePage:
+    """Consecutive transcript lines. `next_from_seq` is None on the last page."""
+
+    items: tuple[Utterance, ...]
+    next_from_seq: int | None
+
+
+def format_clock(seconds: float) -> str:
+    """742.5 -> '00:12:22' (whole seconds, as shown in citations)."""
+    whole = int(seconds)
+    return f"{whole // 3600:02d}:{whole % 3600 // 60:02d}:{whole % 60:02d}"

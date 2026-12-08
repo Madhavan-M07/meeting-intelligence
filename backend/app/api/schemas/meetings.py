@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from app.domain.meeting import Meeting, MeetingDetail, MeetingPage, MeetingStatus, SpeakerStats
+from app.domain.transcript import UtterancePage
 from app.services.ingestion import UploadedMeeting
 
 
@@ -108,4 +109,29 @@ class MeetingDetailResponse(BaseModel):
             topics=list(meeting.topics),
             speakers=[SpeakerStatsResponse.from_stats(s) for s in detail.speakers],
             created_at=meeting.created_at,
+        )
+
+
+class UtteranceResponse(BaseModel):
+    seq: int
+    speaker: str
+    start_s: float
+    end_s: float | None
+    text: str
+
+
+class UtteranceListResponse(BaseModel):
+    items: list[UtteranceResponse]
+    next_cursor: str | None  # pass as `from_seq` to get the next page
+
+    @classmethod
+    def from_page(cls, page: UtterancePage) -> "UtteranceListResponse":
+        return cls(
+            items=[
+                UtteranceResponse(
+                    seq=u.seq, speaker=u.speaker, start_s=u.start_s, end_s=u.end_s, text=u.text
+                )
+                for u in page.items
+            ],
+            next_cursor=str(page.next_from_seq) if page.next_from_seq is not None else None,
         )
