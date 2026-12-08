@@ -7,7 +7,7 @@ Guidance for Claude Code (and any AI assistant) working in this repo. Read this 
 A full-stack **Meeting Intelligence System**.
 Users upload meeting transcripts (text files with speaker labels + timestamps), then ask questions about
 discussions, decisions and action items. Answers are grounded via RAG and **always cite speaker + timestamp**.
-Planned: voice → transcript (Whisper).
+Voice → transcript: audio is transcribed by Gemini (local Whisper as fallback) into a draft transcript the user reviews, then uploads (ADR 0011).
 
 Engineering priorities: correctness and grounded answers, clean and readable code, tests, observability,
 and a containerised setup. **Prefer a simple, working solution over an over-engineered one.**
@@ -33,7 +33,7 @@ If a change affects the API or the schema, update `docs/api.md` / `docs/data-mod
 |---|---|
 | Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, uv |
 | Database | PostgreSQL 16 + pgvector (HNSW) + full-text `tsvector` |
-| AI | Free models (ADR 0010): `gemini-3.5-flash` via the official `google-genai` SDK, fallback `qwen2.5:3b` via Ollama's HTTP API; embeddings `bge-small-en-v1.5` via fastembed; no LangChain/LlamaIndex (ADR 0009) |
+| AI | Free models (ADR 0010): `gemini-3.5-flash` via the official `google-genai` SDK, fallback `qwen2.5:3b` via Ollama's HTTP API; embeddings `bge-small-en-v1.5` via fastembed; speech: Gemini, fallback `faster-whisper` base (ADR 0011); no LangChain/LlamaIndex (ADR 0009) |
 | Frontend | React 19 + Vite 8 + TypeScript 7 (strict), TanStack Query, types generated from OpenAPI (from milestone 4) |
 | Infra | Docker Compose (`db`, `backend`, `frontend`) |
 | Quality | ruff, mypy --strict, pytest · oxlint, Prettier, tsc strict, Vitest · pre-commit + CI |
@@ -73,7 +73,7 @@ meeting-intelligence/
 
 - **Backend dependency direction:** `api → services → {ingestion, retrieval, ai, db} → domain`. Never the other way round.
 - `api/` is thin: validate → call one service method → return. No business logic, SQL or prompts.
-- Only `ai/` imports `google.genai` or `fastembed` or calls Ollama. Only `db/` contains SQL/ORM code. `domain/` imports nothing from the app.
+- Only `ai/` imports `google.genai`, `fastembed` or `faster_whisper`, or calls Ollama. Only `db/` contains SQL/ORM code. `domain/` imports nothing from the app.
 - Services depend on `Protocol` interfaces (`LLMClient`, `Embedder`, `Retriever`, repositories), injected via `api/deps.py`. No global clients.
 - Frontend: features don't import each other; components never call `fetch`; no `any`.
 
@@ -147,4 +147,3 @@ Full list in `docs/engineering-standards.md`. The essentials:
 ## Still open (write an ADR when decided)
 
 - Reranker: none vs cross-encoder (only if precision@5 is low)
-- Voice transcription: Whisper local vs hosted API

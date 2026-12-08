@@ -42,6 +42,20 @@ class Settings(BaseSettings):
     # A local model on CPU can take a while for a full answer
     llm_timeout_s: float = 120.0
 
+    # Voice to transcript (ADR 0011): Gemini only, so it needs GEMINI_API_KEY.
+    # A separate model setting, because free-tier quotas are counted per model.
+    transcription_model: str = "gemini-3.5-flash"
+    # Transcribing a long recording takes much longer than answering a question
+    transcription_timeout_s: float = 300.0
+    # Largest audio upload. The audio is sent inline in one request (ADR 0011): 15 MB is about
+    # 15 minutes of 128 kbit/s MP3, or 30 minutes of a 64 kbit/s voice recording.
+    max_audio_bytes: int = 15 * 1024 * 1024
+    # Local fallback when Gemini can't transcribe: a faster-whisper model size ("base" ~145 MB).
+    # It cannot tell voices apart. Empty = no fallback.
+    whisper_model: str = "base"
+    # Where the model files are (None = Hugging Face's default cache folder)
+    whisper_cache_dir: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

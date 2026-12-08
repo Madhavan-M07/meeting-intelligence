@@ -17,7 +17,9 @@ from app.domain.errors import (
     InvalidCursorError,
     MeetingNotFoundError,
     MeetingNotReadyError,
+    NoSpeechFoundError,
     TranscriptFormatError,
+    UnreadableAudioError,
     UnsupportedFileTypeError,
     UploadTooLargeError,
 )
@@ -50,6 +52,12 @@ _KINDS: dict[type[DomainError], _ProblemKind] = {
     ),
     MeetingNotReadyError: _ProblemKind(
         status.HTTP_409_CONFLICT, "meeting-not-ready", "Meeting is not ready"
+    ),
+    NoSpeechFoundError: _ProblemKind(
+        status.HTTP_422_UNPROCESSABLE_CONTENT, "no-speech", "No speech found"
+    ),
+    UnreadableAudioError: _ProblemKind(
+        status.HTTP_422_UNPROCESSABLE_CONTENT, "unreadable-audio", "Audio file cannot be read"
     ),
     ConversationNotFoundError: _ProblemKind(
         status.HTTP_404_NOT_FOUND, "conversation-not-found", "Conversation not found"

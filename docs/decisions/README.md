@@ -16,6 +16,7 @@ Never rewrite an accepted ADR to change the decision: add a new ADR that superse
 | [0008](0008-tech-stack.md) | Tech stack: FastAPI + SQLAlchemy, React + Vite + TS, Docker Compose, generated API types | Accepted |
 | [0009](0009-no-orchestration-framework.md) | No LangChain/LlamaIndex: thin own code + official `anthropic` SDK | Accepted (SDK part superseded by 0010) |
 | [0010](0010-free-llms-gemini-with-local-fallback.md) | Free models: Gemini Flash first, local `qwen2.5:3b` via Ollama as fallback | Proposed: confirm with per-model eval |
+| [0011](0011-voice-transcription-gemini.md) | Voice to transcript: Gemini (speakers + timestamps), local Whisper fallback; reviewed by the user before upload | Proposed: confirm on real recordings |
 
 ## Template
 

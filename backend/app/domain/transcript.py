@@ -43,6 +43,42 @@ class Transcript:
 
 
 @dataclass(frozen=True, slots=True)
+class AudioSegment:
+    """One speaker turn heard in an audio file, as the transcription model reported it.
+
+    `start` is the model's clock text ("01:23" or "00:01:23"); it is checked when the
+    segments are turned into a canonical transcript.
+    """
+
+    start: str
+    speaker: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class HeardAudio:
+    """What a transcription model heard. `speakers_separated` is False when the model cannot tell
+    voices apart (local Whisper): every turn then has the same placeholder speaker.
+    """
+
+    segments: tuple[AudioSegment, ...]
+    model: str
+    speakers_separated: bool
+
+
+@dataclass(frozen=True, slots=True)
+class TranscribedAudio:
+    """A draft transcript made from audio, in the canonical text format, for the user to review."""
+
+    text: str
+    speakers: list[str]
+    line_count: int
+    duration_s: float
+    model: str
+    speakers_separated: bool
+
+
+@dataclass(frozen=True, slots=True)
 class UtterancePage:
     """Consecutive transcript lines. `next_from_seq` is None on the last page."""
 

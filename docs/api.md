@@ -28,7 +28,7 @@ Base path `/api/v1`. JSON unless stated otherwise.
 | 7 | GET | `/conversations/{id}` | Memory, Ask AI | One conversation with its messages and citations |
 | 8 | DELETE | `/conversations/{id}` | Memory | Forget a conversation |
 | – | GET | `/health`, `/health/ready` | Docker / load balancer | Liveness / readiness |
-| *planned* | POST | `/transcriptions` | Meetings | Audio → canonical transcript |
+| 9 | POST | `/transcriptions` | Dashboard (upload) | Audio → draft canonical transcript (nothing stored) |
 
 ## Conventions
 
@@ -55,8 +55,8 @@ Base path `/api/v1`. JSON unless stated otherwise.
 | 400 | Malformed request |
 | 404 | Resource not found |
 | 409 | Asking about a meeting that is still `processing` |
-| 413 | Upload larger than 5 MB |
-| 415 | File type not `.txt` / `.vtt` |
+| 413 | Upload larger than 5 MB (transcripts) or 15 MB (audio) |
+| 415 | File type not `.txt` / `.vtt` (transcripts) or `.mp3` / `.wav` / `.m4a` (audio) |
 | 422 | Validation failed (including transcript format errors with line numbers) |
 | 429 | Rate limited (`Retry-After` header) |
 | 502 / 503 | Upstream LLM error / dependency unavailable |
@@ -274,6 +274,32 @@ User messages have `citations: []` and `answered: null`.
 
 `DELETE /conversations/{id}` → `204`: forgets the conversation and its messages. Unknown id → `404`.
 
+## 9. `POST /transcriptions`: voice → draft transcript (ADR 0011)
+
+`multipart/form-data` with `file`: `.mp3`, `.wav` or `.m4a`, at most 15 MB (`MAX_AUDIO_BYTES`).
+Synchronous: the response comes when the model has listened to the recording (Gemini: often 10–60 s).
+**Nothing is stored.** The user reviews the draft (e.g. renames `Speaker 1`), then uploads it with
+`POST /meetings` like any `.txt` transcript.
+
+Gemini is tried first. If it is unavailable (no key, quota used up, error), the local Whisper model
+transcribes it instead: `model: "whisper-base"`, `speakers_separated: false`, one line per sentence,
+every line labelled `Speaker`. On a CPU this takes about 1 minute per 5–10 minutes of audio.
+
+`200`:
+```json
+{ "transcript": "[00:00:01] Speaker 1: Let's ship on Friday.\n[00:00:09] Speaker 2: QA needs two more days.\n",
+  "speakers": ["Speaker 1", "Speaker 2"], "line_count": 2, "duration_s": 9.0,
+  "model": "gemini-3.5-flash", "speakers_separated": true }
+```
+
+| Status | When |
+|---|---|
+| 413 | Audio larger than `MAX_AUDIO_BYTES` |
+| 415 | Not `.mp3` / `.wav` / `.m4a` |
+| 422 `no-speech` | The model heard no speech (or the file is empty) |
+| 422 `unreadable-audio` | The file cannot be decoded (damaged, or not really audio) |
+| 503 | No transcriber can do it: Gemini unavailable and Whisper disabled (`WHISPER_MODEL=`) or not loadable |
+
 ## Health
 
 - `GET /health` → `200 {"status":"ok"}` (process is alive)
@@ -308,6 +334,7 @@ class Embedder(Protocol):
 | B1 | **Outcome extraction** | Once per meeting, background job | LLM, JSON schema | Full transcript, each line labelled `[seq] (HH:MM:SS) Speaker: text` | `summary`, `topics[]`, `decisions[]`, `action_items[]`, each with `source_seqs` |
 | B2 | **Route + rewrite** | Every question | LLM, JSON schema | Question + last 3 turns of the conversation + known speaker names | `route`, `filters {speaker?, meeting_ids?}`, `standalone_question` |
 | B3 | **Answer** | Every question | LLM, streamed | Route-specific system prompt + context lines labelled `[S1]…[Sn]` + standalone question | Answer text with `[Sn]` markers, or the "not discussed" answer |
+| T1 | **Transcribe audio** | `POST /transcriptions` | Gemini (`TRANSCRIPTION_MODEL`), JSON schema; fallback local `faster-whisper` (`WHISPER_MODEL`) | The audio file | `segments[]` of `{start "MM:SS", speaker, text}` → canonical lines (Whisper: one per sentence, speaker `Speaker`) |
 | E1 | **Embed chunks** | Ingest | local `bge-small-en-v1.5` | Chunk header + text | 384-dim vectors |
 | E2 | **Embed query** | Every question (routes that use search) | local `bge-small-en-v1.5` | `standalone_question` | 384-dim vector |
 

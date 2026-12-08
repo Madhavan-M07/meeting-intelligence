@@ -9,7 +9,7 @@ API shapes are in [api.md](api.md); tables are in [data-model.md](data-model.md)
 |---|---|---|---|
 | **Canonical text** | `.txt` | `[00:12:22] Priya: Let's ship the beta on Friday.` | Hand-written, or exported from other tools |
 | **WebVTT** with speakers | `.vtt` | `00:12:22.000 --> 00:12:25.500`<br>`<v Priya>Let's ship the beta on Friday.</v>` | Microsoft Teams, Zoom, Google Meet exports |
-| Audio *(planned)* | `.mp3` `.wav` `.m4a` | | Converted to canonical text by Whisper, then same pipeline |
+| Audio | `.mp3` `.wav` `.m4a` (≤ 15 MB) | A recorded meeting | Transcribed by Gemini into a draft canonical transcript with speakers (or, when Gemini is unavailable, by a local Whisper model without speakers); the user reviews it, then it is uploaded like a `.txt` (ADR 0011) |
 
 **Canonical `.txt` rules**
 - One utterance per line: `[HH:MM:SS] Speaker Name: text` (`[MM:SS]` is also accepted).

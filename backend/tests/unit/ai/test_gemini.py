@@ -86,3 +86,29 @@ async def test_stream_error_is_a_model_error() -> None:
 
 async def collect(stream: AsyncIterator[str]) -> str:
     return "".join([piece async for piece in stream])
+
+
+async def test_audio_request_sends_the_audio_with_schema() -> None:
+    models = StubModels(text='{"segments": []}')
+
+    reply = await gemini_with(models).generate_json_from_audio(
+        "Transcribe.", b"RIFF-audio", "audio/wav", SCHEMA
+    )
+
+    assert reply == {"segments": []}
+    call = models.calls[0]
+    config: types.GenerateContentConfig = call["config"]
+    assert config.system_instruction == "Transcribe."
+    assert config.response_json_schema == SCHEMA
+    [content] = call["contents"]
+    [part] = content.parts
+    assert part.inline_data.data == b"RIFF-audio"
+    assert part.inline_data.mime_type == "audio/wav"
+
+
+async def test_audio_quota_error_is_a_model_error() -> None:
+    models = StubModels(error=errors.ClientError(429, {"error": {"message": "quota"}}))
+
+    with pytest.raises(ModelCallError, match="HTTP 429") as raised:
+        await gemini_with(models).generate_json_from_audio("sys", b"x", "audio/mp3", SCHEMA)
+    assert raised.value.unavailable

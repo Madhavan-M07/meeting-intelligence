@@ -15,12 +15,14 @@ from app.ai.fallback import FallbackLLMClient, ModelClient
 from app.ai.gemini import GeminiClient
 from app.ai.ollama import OllamaClient
 from app.ai.summarizer import MeetingSummarizer
+from app.ai.transcriber import AudioTranscriber, FallbackTranscriber, GeminiTranscriber
+from app.ai.whisper import WhisperTranscriber
 from app.api.errors import register_error_handlers
-from app.api.routes import chat, conversations, health, meetings
+from app.api.routes import chat, conversations, health, meetings, transcriptions
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory
 from app.db.unit_of_work import SqlUnitOfWork
-from app.services.ports import Embedder, LLMClient, UnitOfWork
+from app.services.ports import Embedder, LLMClient, Transcriber, UnitOfWork
 from app.services.processing import MeetingProcessor
 
 logger = logging.getLogger(__name__)
@@ -30,13 +32,17 @@ def create_app(
     settings: Settings | None = None,
     embedder: Embedder | None = None,
     llm: LLMClient | None = None,
+    transcriber: Transcriber | None = None,
 ) -> FastAPI:
-    """`embedder` and `llm` are for tests; by default they are built from settings."""
+    """`embedder`, `llm` and `transcriber` are for tests; by default built from settings."""
     settings = settings or get_settings()
     engine = create_engine(settings.database_url)  # lazy: connects on first use
     owned_llm: FallbackLLMClient | None = None
     if llm is None:
         llm = owned_llm = FallbackLLMClient(_model_clients(settings))
+    owned_audio_model: GeminiClient | None = None
+    if transcriber is None:
+        owned_audio_model, transcriber = _transcriber(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -44,6 +50,8 @@ def create_app(
         yield
         if owned_llm:  # close only what this app created (HTTP connection pools)
             await owned_llm.aclose()
+        if owned_audio_model:
+            await owned_audio_model.aclose()
         await engine.dispose()
 
     app = FastAPI(
@@ -64,6 +72,7 @@ def create_app(
     )
     app.state.embedder = embedder
     app.state.llm = llm
+    app.state.transcriber = transcriber
     app.state.unit_of_work = lambda: SqlUnitOfWork(session_factory)
     app.state.processor = MeetingProcessor(app.state.unit_of_work, embedder, MeetingSummarizer(llm))
 
@@ -78,6 +87,7 @@ def create_app(
     app.include_router(meetings.router)
     app.include_router(chat.router)
     app.include_router(conversations.router)
+    app.include_router(transcriptions.router)
     return app
 
 
@@ -94,6 +104,24 @@ async def _fail_interrupted_summaries(unit_of_work: Callable[[], UnitOfWork]) ->
         return
     if count:
         logger.warning("%d summaries were interrupted by a restart; marked failed", count)
+
+
+def _transcriber(settings: Settings) -> tuple[GeminiClient | None, Transcriber | None]:
+    """Gemini first if a key is set, then local Whisper if configured (ADR 0011). Also returns
+    the Gemini client, which the app must close.
+    """
+    audio_model: GeminiClient | None = None
+    transcribers: list[AudioTranscriber] = []
+    if settings.gemini_api_key:
+        audio_model = GeminiClient(
+            settings.gemini_api_key.get_secret_value(),
+            settings.transcription_model,
+            settings.transcription_timeout_s,
+        )
+        transcribers.append(GeminiTranscriber(audio_model))
+    if settings.whisper_model:
+        transcribers.append(WhisperTranscriber(settings.whisper_model, settings.whisper_cache_dir))
+    return audio_model, FallbackTranscriber(transcribers) if transcribers else None
 
 
 def _model_clients(settings: Settings) -> list[ModelClient]:

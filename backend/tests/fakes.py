@@ -29,7 +29,7 @@ from app.domain.meeting import (
     SummaryStatus,
 )
 from app.domain.routing import Route, RoutedQuestion
-from app.domain.transcript import Transcript, Utterance, UtterancePage
+from app.domain.transcript import AudioSegment, HeardAudio, Transcript, Utterance, UtterancePage
 
 
 class FakeMeetingRepository:
@@ -386,3 +386,26 @@ class FakeRouter:
     ) -> RoutedQuestion:
         self.calls.append((question, list(history), list(known_speakers)))
         return self.routed or RoutedQuestion(Route.FACTUAL_QA, None, question)
+
+
+class FakeTranscriber:
+    """Returns fixed speaker turns, or fails like an unreachable model."""
+
+    def __init__(
+        self,
+        segments: Sequence[AudioSegment] = (),
+        fail: bool = False,
+        model: str = "fake-transcriber",
+        speakers_separated: bool = True,
+    ) -> None:
+        self.segments = tuple(segments)
+        self.fail = fail
+        self.model = model
+        self.speakers_separated = speakers_separated
+        self.calls: list[tuple[bytes, str]] = []
+
+    async def transcribe(self, audio: bytes, mime_type: str) -> HeardAudio:
+        self.calls.append((audio, mime_type))
+        if self.fail:
+            raise DependencyUnavailableError(f"transcription model {self.model}")
+        return HeardAudio(self.segments, self.model, self.speakers_separated)

@@ -18,6 +18,11 @@ RUN uv sync --frozen --no-dev
 ARG EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
 ENV EMBEDDING_CACHE_DIR=/app/models
 RUN python -c "from fastembed import TextEmbedding; TextEmbedding('${EMBEDDING_MODEL}', cache_dir='/app/models')"
+# Same for the local speech model, the fallback for voice transcription (ADR 0011), ~145 MB.
+# Must match WHISPER_MODEL in app/config.py.
+ARG WHISPER_MODEL=base
+ENV WHISPER_CACHE_DIR=/app/models/whisper
+RUN python -c "from faster_whisper import download_model; download_model('${WHISPER_MODEL}', cache_dir='/app/models/whisper')"
 ENV HF_HUB_OFFLINE=1
 
 COPY alembic.ini ./

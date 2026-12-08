@@ -20,8 +20,16 @@ from app.services.chat import ChatService
 from app.services.conversations import ConversationService
 from app.services.ingestion import IngestionService
 from app.services.meetings import MeetingService
-from app.services.ports import DatabaseProbe, Embedder, LLMClient, MeetingRepository, UnitOfWork
+from app.services.ports import (
+    DatabaseProbe,
+    Embedder,
+    LLMClient,
+    MeetingRepository,
+    Transcriber,
+    UnitOfWork,
+)
 from app.services.processing import MeetingProcessor
+from app.services.transcription import TranscriptionService
 
 
 def get_settings(request: Request) -> Settings:
@@ -104,3 +112,15 @@ def get_chat_service(
 
 def get_conversation_service(session: Session) -> ConversationService:
     return ConversationService(SqlConversationRepository(session))
+
+
+def get_transcriber(request: Request) -> Transcriber | None:
+    """None when no Gemini key is set: voice transcription is then unavailable (ADR 0011)."""
+    return cast(Transcriber | None, request.app.state.transcriber)
+
+
+def get_transcription_service(
+    transcriber: Annotated[Transcriber | None, Depends(get_transcriber)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> TranscriptionService:
+    return TranscriptionService(transcriber, max_audio_bytes=settings.max_audio_bytes)

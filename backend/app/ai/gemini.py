@@ -50,6 +50,27 @@ class GeminiClient:
             raise ModelCallError(f"gemini: {_describe(error)}", _unavailable(error)) from error
         return parse_json_object(response.text, "gemini")
 
+    async def generate_json_from_audio(
+        self, system: str, audio: bytes, mime_type: str, schema: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Like generate_json, with an audio file as the user's message (ADR 0011)."""
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            temperature=JSON_TEMPERATURE,
+            response_mime_type="application/json",
+            response_json_schema=dict(schema),
+        )
+        audio_part = types.Part.from_bytes(data=audio, mime_type=mime_type)
+        try:
+            response = await self._client.aio.models.generate_content(
+                model=self._model,
+                contents=[types.Content(role="user", parts=[audio_part])],
+                config=config,
+            )
+        except (errors.APIError, httpx2.HTTPError) as error:
+            raise ModelCallError(f"gemini: {_describe(error)}", _unavailable(error)) from error
+        return parse_json_object(response.text, "gemini")
+
     async def stream_text(self, system: str, messages: Sequence[ChatMessage]) -> AsyncIterator[str]:
         config = types.GenerateContentConfig(
             system_instruction=system, temperature=ANSWER_TEMPERATURE

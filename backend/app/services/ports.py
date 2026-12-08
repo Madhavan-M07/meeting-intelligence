@@ -26,7 +26,7 @@ from app.domain.meeting import (
     SummaryStatus,
 )
 from app.domain.routing import RoutedQuestion
-from app.domain.transcript import Utterance, UtterancePage
+from app.domain.transcript import HeardAudio, Utterance, UtterancePage
 
 
 class MeetingRepository(Protocol):
@@ -172,6 +172,14 @@ class Summarizer(Protocol):
     async def summarize(self, utterances: Sequence[Utterance]) -> MeetingSummary | None:
         """None when the model's reply has no usable summary. Raises DependencyUnavailableError
         when no model answers.
+        """
+        ...
+
+
+class Transcriber(Protocol):
+    async def transcribe(self, audio: bytes, mime_type: str) -> HeardAudio:
+        """The speaker turns heard in the audio. Raises UnreadableAudioError for a damaged file,
+        DependencyUnavailableError when no model can transcribe it.
         """
         ...
 

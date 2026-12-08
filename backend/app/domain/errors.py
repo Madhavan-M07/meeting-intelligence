@@ -24,6 +24,20 @@ class TranscriptFormatError(DomainError):
         super().__init__(f"Transcript format is invalid: {len(self.errors)} problem(s) found")
 
 
+class NoSpeechFoundError(DomainError):
+    """An audio file in which the transcription model heard no speech."""
+
+    def __init__(self) -> None:
+        super().__init__("No speech was found in the audio file")
+
+
+class UnreadableAudioError(DomainError):
+    """The file has an audio extension but cannot be decoded (damaged, or not really audio)."""
+
+    def __init__(self) -> None:
+        super().__init__("The audio file could not be read; it may be damaged")
+
+
 class MeetingNotFoundError(DomainError):
     def __init__(self, meeting_id: object) -> None:
         self.meeting_id = meeting_id
