@@ -9,6 +9,13 @@ from uuid import UUID
 
 from app.domain.chat import ChatMessage
 from app.domain.chunk import Chunk, ChunkHit, SearchFilters
+from app.domain.conversation import (
+    Conversation,
+    ConversationDetail,
+    ConversationPage,
+    Exchange,
+    StoredMessage,
+)
 from app.domain.meeting import Meeting, MeetingPage, MeetingStatus, NewMeeting, SpeakerTalkTime
 from app.domain.routing import RoutedQuestion
 from app.domain.transcript import Utterance, UtterancePage
@@ -52,6 +59,24 @@ class ChunkRepository(Protocol):
     ) -> None: ...
 
 
+class ConversationRepository(Protocol):
+    async def get(self, conversation_id: UUID) -> Conversation | None: ...
+
+    async def detail(self, conversation_id: UUID) -> ConversationDetail | None: ...
+
+    async def recent_messages(
+        self, conversation_id: UUID, limit: int
+    ) -> tuple[StoredMessage, ...]: ...
+
+    async def list_page(
+        self, limit: int, cursor: str | None = None, title_query: str | None = None
+    ) -> ConversationPage: ...
+
+    async def save_exchange(self, exchange: Exchange) -> None: ...
+
+    async def delete(self, conversation_id: UUID) -> bool: ...
+
+
 class UnitOfWork(Protocol):
     """One transaction: committed when the `async with` block succeeds, rolled back if it raises."""
 
@@ -60,6 +85,9 @@ class UnitOfWork(Protocol):
 
     @property
     def chunks(self) -> ChunkRepository: ...
+
+    @property
+    def conversations(self) -> ConversationRepository: ...
 
     async def __aenter__(self) -> "UnitOfWork": ...
 

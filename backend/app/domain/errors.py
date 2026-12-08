@@ -30,6 +30,12 @@ class MeetingNotFoundError(DomainError):
         super().__init__(f"Meeting {meeting_id} not found")
 
 
+class ConversationNotFoundError(DomainError):
+    def __init__(self, conversation_id: object) -> None:
+        self.conversation_id = conversation_id
+        super().__init__(f"Conversation {conversation_id} not found")
+
+
 class InvalidCursorError(DomainError):
     """A pagination cursor that was not produced by this API, or was altered."""
 
