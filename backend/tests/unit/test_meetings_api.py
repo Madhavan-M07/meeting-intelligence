@@ -1,0 +1,70 @@
+from fastapi.testclient import TestClient
+
+from app.api.deps import get_meeting_repository
+from app.config import Settings
+from app.main import create_app
+from tests.fakes import FakeMeetingRepository
+
+VALID = b"[00:00:01] Priya: Let's ship on Friday.\n[00:00:09] Bob: QA needs two more days.\n"
+URL = "/api/v1/meetings"
+
+
+def client_with(repository: FakeMeetingRepository, max_upload_bytes: int = 1024) -> TestClient:
+    app = create_app(Settings(app_env="test", max_upload_bytes=max_upload_bytes))
+    app.dependency_overrides[get_meeting_repository] = lambda: repository
+    return TestClient(app)
+
+
+def test_upload_returns_202_with_meeting_summary_and_location() -> None:
+    repository = FakeMeetingRepository()
+
+    response = client_with(repository).post(
+        URL,
+        files={"file": ("beta-sync.txt", VALID, "text/plain")},
+        data={"title": "Beta sync", "meeting_date": "2026-11-30"},
+    )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["title"] == "Beta sync"
+    assert body["status"] == "processing"
+    assert body["utterance_count"] == 2
+    assert body["speakers"] == ["Priya", "Bob"]
+    assert body["duration_s"] == 9.0
+    assert response.headers["location"] == f"{URL}/{body['id']}"
+    assert len(repository.added) == 1
+
+
+def test_broken_transcript_returns_422_with_line_numbers() -> None:
+    response = client_with(FakeMeetingRepository()).post(
+        URL, files={"file": ("bad.txt", b"[00:00:05] A: hi\n[00:00:01] B: back", "text/plain")}
+    )
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.json()["errors"] == [{"line": 2, "reason": "timestamp goes backwards"}]
+
+
+def test_wrong_file_type_returns_415() -> None:
+    response = client_with(FakeMeetingRepository()).post(
+        URL, files={"file": ("notes.pdf", VALID, "application/pdf")}
+    )
+
+    assert response.status_code == 415
+
+
+def test_too_large_file_returns_413_and_stores_nothing() -> None:
+    repository = FakeMeetingRepository()
+
+    response = client_with(repository, max_upload_bytes=10).post(
+        URL, files={"file": ("big.txt", VALID, "text/plain")}
+    )
+
+    assert response.status_code == 413
+    assert repository.added == []
+
+
+def test_missing_file_is_rejected() -> None:
+    response = client_with(FakeMeetingRepository()).post(URL, data={"title": "no file"})
+
+    assert response.status_code == 422

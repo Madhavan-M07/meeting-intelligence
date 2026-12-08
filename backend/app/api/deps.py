@@ -1,6 +1,6 @@
 """Dependency injection: the one place that picks implementations for the service interfaces.
 
-The engine and session factory are created in `create_app` and kept on `app.state`.
+Settings, the engine and the session factory are created in `create_app` and kept on `app.state`.
 """
 
 from collections.abc import AsyncIterator
@@ -9,8 +9,15 @@ from typing import Annotated, cast
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.config import Settings
 from app.db.health import SqlDatabaseProbe
-from app.services.ports import DatabaseProbe
+from app.db.meeting_repository import SqlMeetingRepository
+from app.services.ingestion import IngestionService
+from app.services.ports import DatabaseProbe, MeetingRepository
+
+
+def get_settings(request: Request) -> Settings:
+    return cast(Settings, request.app.state.settings)
 
 
 def get_engine(request: Request) -> AsyncEngine:
@@ -29,5 +36,20 @@ async def get_session(
         yield session
 
 
+# scope="function": commit *before* the response is sent, so a failed commit can't return success
+Session = Annotated[AsyncSession, Depends(get_session, scope="function")]
+
+
 def get_database_probe(engine: Annotated[AsyncEngine, Depends(get_engine)]) -> DatabaseProbe:
     return SqlDatabaseProbe(engine)
+
+
+def get_meeting_repository(session: Session) -> MeetingRepository:
+    return SqlMeetingRepository(session)
+
+
+def get_ingestion_service(
+    meetings: Annotated[MeetingRepository, Depends(get_meeting_repository)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> IngestionService:
+    return IngestionService(meetings, max_upload_bytes=settings.max_upload_bytes)

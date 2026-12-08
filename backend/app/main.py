@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.errors import register_error_handlers
-from app.api.routes import health
+from app.api.routes import health, meetings
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory
 
@@ -30,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description="Upload meeting transcripts and ask grounded, cited questions about them.",
         lifespan=lifespan,
     )
+    app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
 
@@ -41,4 +42,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(meetings.router)
     return app
