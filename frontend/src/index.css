@@ -40,7 +40,10 @@
   --space-8: 32px;
   --header-height: 56px;
 
-  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  /* 'Inter Variable' is the self-hosted font (@fontsource-variable/inter); 'Inter' if installed locally */
+  --font-sans:
+    'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
 
   color-scheme: light;

@@ -1,6 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
+// Inter, self-hosted: same look on every machine, no request to a font service
+import '@fontsource-variable/inter'
+
 import { App } from './app/App'
 import './index.css'
 
