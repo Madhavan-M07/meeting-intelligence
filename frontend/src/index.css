@@ -1,0 +1,89 @@
+/* Design tokens. Components use these variables, never raw colours. */
+:root {
+  --bg: #f7f7f8;
+  --surface: #ffffff;
+  --text: #1c1d21;
+  --text-muted: #5f6370;
+  --border: #e3e4e8;
+  --ok: #1f8a4c;
+  --error: #c4352b;
+  --pending: #a07a12;
+  --radius: 8px;
+  --space: 16px;
+  color-scheme: light dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111215;
+    --surface: #1a1b20;
+    --text: #ececf1;
+    --text-muted: #a0a3ad;
+    --border: #2c2e36;
+    --ok: #4cc283;
+    --error: #ef6b60;
+    --pending: #e0b74a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space);
+  padding: 12px var(--space);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-header__title {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.app-main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--space);
+  color: var(--text-muted);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pending);
+}
+
+.status--online .status__dot {
+  background: var(--ok);
+}
+
+.status--offline .status__dot {
+  background: var(--error);
+}
