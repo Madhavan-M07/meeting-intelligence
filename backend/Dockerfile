@@ -13,6 +13,13 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev
 
+# Bake the embedding model into the image (ADR 0002): no download at runtime, works offline.
+# Must match EMBEDDING_MODEL in app/config.py.
+ARG EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+ENV EMBEDDING_CACHE_DIR=/app/models
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('${EMBEDDING_MODEL}', cache_dir='/app/models')"
+ENV HF_HUB_OFFLINE=1
+
 COPY alembic.ini ./
 COPY app ./app
 
