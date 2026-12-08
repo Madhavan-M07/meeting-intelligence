@@ -1,0 +1,33 @@
+"""Domain errors. Raised by inner layers; mapped to HTTP responses only in `app/api/errors.py`."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+
+class DomainError(Exception):
+    """Base class for expected, user-facing errors."""
+
+
+@dataclass(frozen=True, slots=True)
+class LineError:
+    """A problem in an uploaded file. `line` is 1-based, or None for whole-file problems."""
+
+    line: int | None
+    reason: str
+
+
+class TranscriptFormatError(DomainError):
+    """The transcript could not be parsed. Carries every problem found, not just the first."""
+
+    def __init__(self, errors: Sequence[LineError]) -> None:
+        self.errors: tuple[LineError, ...] = tuple(errors)
+        super().__init__(f"Transcript format is invalid: {len(self.errors)} problem(s) found")
+
+
+class UnsupportedFileTypeError(DomainError):
+    def __init__(self, filename: str, supported: Sequence[str]) -> None:
+        self.filename = filename
+        self.supported: tuple[str, ...] = tuple(supported)
+        super().__init__(
+            f"Unsupported file type for '{filename}'. Supported: {', '.join(self.supported)}"
+        )
