@@ -36,6 +36,12 @@ class DependencyUnavailableError(DomainError):
         super().__init__(f"Dependency unavailable: {dependency}")
 
 
+class UploadTooLargeError(DomainError):
+    def __init__(self, max_bytes: int) -> None:
+        self.max_bytes = max_bytes
+        super().__init__(f"File is larger than the {max_bytes // (1024 * 1024)} MB limit")
+
+
 class UnsupportedFileTypeError(DomainError):
     def __init__(self, filename: str, supported: Sequence[str]) -> None:
         self.filename = filename
