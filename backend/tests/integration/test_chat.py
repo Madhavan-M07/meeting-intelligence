@@ -96,3 +96,34 @@ async def test_utterances_between_and_speaker_names(session: AsyncSession) -> No
     assert [(u.seq, u.speaker) for u in middle] == [(1, "Bob"), (2, "Marco")]
     assert await repository.speaker_names() == ("Bob", "Marco", "Priya")  # Zed: not ready
     assert await repository.speaker_names([processing.id]) == ()
+
+
+def test_conversations_are_remembered_and_continued(database_url: str) -> None:
+    llm = FakeLLMClient(
+        json_reply={"route": "factual_qa", "speaker": None, "standalone_question": "x"},
+        text_pieces=["The beta is discussed here [S1]."],
+    )
+    app = create_app(Settings(app_env="test", database_url=database_url), FakeEmbedder(), llm)
+
+    with TestClient(app) as client:
+        client.post(
+            "/api/v1/meetings", files={"file": (SAMPLE.name, SAMPLE.read_bytes(), "text/plain")}
+        )
+        first = dict(parse_sse(client.post("/api/v1/chat", json={"question": "Beta?"}).text))
+        conversation_id = first["meta"]["conversation_id"]
+        follow_up = dict(
+            parse_sse(
+                client.post(
+                    "/api/v1/chat",
+                    json={"question": "And QA?", "conversation_id": conversation_id},
+                ).text
+            )
+        )
+        listed = client.get("/api/v1/conversations").json()["items"]
+        detail = client.get(f"/api/v1/conversations/{conversation_id}").json()
+
+    assert follow_up["meta"]["history_used"] == 2  # short-term memory: the first exchange
+    assert [c["id"] for c in listed] == [conversation_id]
+    assert listed[0]["message_count"] == 4
+    assert [m["text"] for m in detail["messages"] if m["role"] == "user"] == ["Beta?", "And QA?"]
+    assert detail["messages"][1]["citations"][0]["label"] == "S1"

@@ -8,8 +8,16 @@ from types import TracebackType
 from typing import Any
 from uuid import UUID, uuid4
 
-from app.domain.chat import ChatMessage
+from app.domain.chat import ChatMessage, Role
 from app.domain.chunk import Chunk, ChunkHit, SearchFilters
+from app.domain.conversation import (
+    Conversation,
+    ConversationDetail,
+    ConversationPage,
+    Exchange,
+    StoredMessage,
+    conversation_title,
+)
 from app.domain.errors import DependencyUnavailableError
 from app.domain.meeting import Meeting, MeetingPage, MeetingStatus, NewMeeting, SpeakerTalkTime
 from app.domain.routing import Route, RoutedQuestion
@@ -149,14 +157,75 @@ class FakeEmbedder:
         return values
 
 
+class FakeConversationRepository:
+    """Conversations in a dict; messages kept in order."""
+
+    def __init__(self) -> None:
+        self.conversations: dict[UUID, Conversation] = {}
+        self.messages: dict[UUID, list[StoredMessage]] = {}
+
+    async def get(self, conversation_id: UUID) -> Conversation | None:
+        conversation = self.conversations.get(conversation_id)
+        if conversation is None:
+            return None
+        return replace(conversation, message_count=len(self.messages[conversation_id]))
+
+    async def detail(self, conversation_id: UUID) -> ConversationDetail | None:
+        conversation = await self.get(conversation_id)
+        if conversation is None:
+            return None
+        return ConversationDetail(conversation, tuple(self.messages[conversation_id]))
+
+    async def recent_messages(self, conversation_id: UUID, limit: int) -> tuple[StoredMessage, ...]:
+        return tuple(self.messages[conversation_id][-limit:])
+
+    async def list_page(
+        self, limit: int, cursor: str | None = None, title_query: str | None = None
+    ) -> ConversationPage:
+        matching = [
+            c
+            for c in self.conversations.values()
+            if not title_query or title_query.lower() in c.title.lower()
+        ]
+        newest = sorted(matching, key=lambda c: c.updated_at, reverse=True)[:limit]
+        return ConversationPage(
+            tuple(replace(c, message_count=len(self.messages[c.id])) for c in newest), None
+        )
+
+    async def save_exchange(self, exchange: Exchange) -> None:
+        now = datetime.now(UTC)
+        cid = exchange.conversation_id
+        if exchange.is_new_conversation:
+            self.conversations[cid] = Conversation(
+                cid, conversation_title(exchange.question), exchange.scope_meeting_ids, 0, now, now
+            )
+            self.messages[cid] = []
+        else:
+            self.conversations[cid] = replace(self.conversations[cid], updated_at=now)
+        self.messages[cid] += [
+            StoredMessage(Role.USER, exchange.question, (), None, now),
+            StoredMessage(
+                Role.ASSISTANT, exchange.answer, exchange.citations, exchange.answered, now
+            ),
+        ]
+
+    async def delete(self, conversation_id: UUID) -> bool:
+        self.messages.pop(conversation_id, None)
+        return self.conversations.pop(conversation_id, None) is not None
+
+
 class FakeUnitOfWork:
     """Shares one set of fake repositories; counts commits and rollbacks."""
 
     def __init__(
-        self, meetings: FakeMeetingRepository, chunks: FakeChunkRepository | None = None
+        self,
+        meetings: FakeMeetingRepository,
+        chunks: FakeChunkRepository | None = None,
+        conversations: FakeConversationRepository | None = None,
     ) -> None:
         self._meetings = meetings
         self._chunks = chunks or FakeChunkRepository()
+        self._conversations = conversations or FakeConversationRepository()
         self.commits = 0
         self.rollbacks = 0
 
@@ -167,6 +236,10 @@ class FakeUnitOfWork:
     @property
     def chunks(self) -> FakeChunkRepository:
         return self._chunks
+
+    @property
+    def conversations(self) -> FakeConversationRepository:
+        return self._conversations
 
     async def __aenter__(self) -> "FakeUnitOfWork":
         return self

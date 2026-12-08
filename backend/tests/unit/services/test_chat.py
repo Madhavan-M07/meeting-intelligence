@@ -7,7 +7,7 @@ import pytest
 from app.ai.answering import NOT_COVERED_ANSWER
 from app.domain.chat import ChatMessage, Role
 from app.domain.chunk import ChunkHit
-from app.domain.errors import DependencyUnavailableError
+from app.domain.errors import ConversationNotFoundError, DependencyUnavailableError
 from app.domain.meeting import MeetingStatus, NewMeeting
 from app.domain.routing import Route, RoutedQuestion
 from app.ingestion.txt_parser import parse_txt
@@ -20,7 +20,14 @@ from app.services.chat import (
     PreparedAnswer,
     Token,
 )
-from tests.fakes import FakeLLMClient, FakeMeetingRepository, FakeRetriever, FakeRouter
+from tests.fakes import (
+    FakeConversationRepository,
+    FakeLLMClient,
+    FakeMeetingRepository,
+    FakeRetriever,
+    FakeRouter,
+    FakeUnitOfWork,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -58,12 +65,17 @@ async def setup(
     hits_for: Sequence[tuple[int, int]] = ((0, 1), (1, 2)),
     routed: RoutedQuestion | None = None,
     llm: FakeLLMClient | None = None,
+    conversations: FakeConversationRepository | None = None,
 ) -> tuple[ChatService, FakeRetriever, FakeRouter, UUID]:
     repository = FakeMeetingRepository()
     meeting_id = await ready_meeting(repository)
     retriever = FakeRetriever([hit(meeting_id, a, b) for a, b in hits_for])
     router = FakeRouter(routed)
-    service = ChatService(repository, retriever, router, llm or FakeLLMClient())
+    conversations = conversations if conversations is not None else FakeConversationRepository()
+    uow = FakeUnitOfWork(repository, conversations=conversations)
+    service = ChatService(
+        repository, conversations, retriever, router, llm or FakeLLMClient(), lambda: uow
+    )
     return service, retriever, router, meeting_id
 
 
@@ -73,7 +85,7 @@ async def setup(
 async def test_overlapping_chunks_become_unique_labelled_lines_in_order() -> None:
     service, _, _, meeting_id = await setup(hits_for=[(1, 2), (0, 1)])
 
-    prepared = await service.prepare("When do we ship?", [])
+    prepared = await service.prepare("When do we ship?")
 
     assert [(line.label, line.seq, line.speaker) for line in prepared.lines] == [
         ("S1", 0, "Priya"),
@@ -83,14 +95,13 @@ async def test_overlapping_chunks_become_unique_labelled_lines_in_order() -> Non
     assert prepared.lines[0].meeting_id == meeting_id
 
 
-async def test_router_gets_history_and_speakers_and_search_uses_its_output() -> None:
+async def test_router_gets_speakers_and_search_uses_its_output() -> None:
     routed = RoutedQuestion(Route.SPEAKER_SPECIFIC, "Bob", "What did Bob say about QA?")
     service, retriever, router, meeting_id = await setup(routed=routed)
-    history = [ChatMessage(Role.USER, "What about QA?")]
 
-    prepared = await service.prepare("And Bob?", history, [meeting_id])
+    prepared = await service.prepare("And Bob?", None, [meeting_id])
 
-    assert router.calls == [("And Bob?", history, ["Bob", "Marco", "Priya"])]
+    assert router.calls == [("And Bob?", [], ["Bob", "Marco", "Priya"])]
     question, filters = retriever.searches[0]
     assert question == "What did Bob say about QA?"
     assert filters is not None
@@ -101,7 +112,7 @@ async def test_router_gets_history_and_speakers_and_search_uses_its_output() -> 
 async def test_no_speaker_means_no_speaker_filter() -> None:
     service, retriever, _, _ = await setup()
 
-    await service.prepare("When?", [])
+    await service.prepare("When?")
 
     _, filters = retriever.searches[0]
     assert filters is not None and filters.speakers == ()
@@ -113,7 +124,7 @@ async def test_no_speaker_means_no_speaker_filter() -> None:
 async def test_answer_streams_meta_tokens_then_valid_citations_and_done() -> None:
     llm = FakeLLMClient(text_pieces=["Monday ", "[S3], not Friday [S1]", " [S9]."])
     service, _, _, _ = await setup(llm=llm)
-    prepared = await service.prepare("When do we ship?", [])
+    prepared = await service.prepare("When do we ship?")
 
     sent = await events(service, prepared)
 
@@ -133,7 +144,7 @@ async def test_answer_streams_meta_tokens_then_valid_citations_and_done() -> Non
 
 async def test_answer_without_valid_citations_is_not_answered() -> None:
     service, _, _, _ = await setup(llm=FakeLLMClient(text_pieces=[NOT_COVERED_ANSWER]))
-    prepared = await service.prepare("What about pricing?", [])
+    prepared = await service.prepare("What about pricing?")
 
     sent = await events(service, prepared)
 
@@ -144,7 +155,7 @@ async def test_answer_without_valid_citations_is_not_answered() -> None:
 async def test_nothing_found_answers_not_covered_without_calling_the_model() -> None:
     llm = FakeLLMClient()
     service, _, _, _ = await setup(hits_for=[], llm=llm)
-    prepared = await service.prepare("Who owns pricing?", [])
+    prepared = await service.prepare("Who owns pricing?")
 
     sent = await events(service, prepared)
 
@@ -157,7 +168,7 @@ async def test_answer_prompt_has_the_labelled_lines_and_the_rewritten_question()
     llm = FakeLLMClient()
     routed = RoutedQuestion(Route.FACTUAL_QA, None, "When does the beta ship?")
     service, _, _, _ = await setup(routed=routed, llm=llm)
-    prepared = await service.prepare("When?", [])
+    prepared = await service.prepare("When?")
 
     await events(service, prepared)
 
@@ -168,7 +179,69 @@ async def test_answer_prompt_has_the_labelled_lines_and_the_rewritten_question()
 
 async def test_model_failure_reaches_the_caller() -> None:
     service, _, _, _ = await setup(llm=FakeLLMClient(fail=True))
-    prepared = await service.prepare("When?", [])
+    prepared = await service.prepare("When?")
 
     with pytest.raises(DependencyUnavailableError):
         await events(service, prepared)
+
+
+# --- memory -------------------------------------------------------------------------------------
+
+
+async def test_a_new_conversation_is_saved_once_the_answer_is_complete() -> None:
+    conversations = FakeConversationRepository()
+    llm = FakeLLMClient(text_pieces=["Monday [S3]."])
+    service, _, _, meeting_id = await setup(llm=llm, conversations=conversations)
+    prepared = await service.prepare("When do we ship?", None, [meeting_id])
+
+    sent = await events(service, prepared)
+
+    meta = sent[0]
+    assert isinstance(meta, Meta) and meta.history_used == 0
+    detail = await conversations.detail(meta.conversation_id)
+    assert detail is not None
+    assert detail.conversation.title == "When do we ship?"
+    assert detail.conversation.scope_meeting_ids == (meeting_id,)
+    user, assistant = detail.messages
+    assert (user.role, user.text) == (Role.USER, "When do we ship?")
+    assert (assistant.text, assistant.answered) == ("Monday [S3].", True)
+    assert [c.label for c in assistant.citations] == ["S3"]
+
+
+async def test_a_follow_up_sees_recent_messages_and_keeps_the_scope() -> None:
+    conversations = FakeConversationRepository()
+    service, retriever, router, meeting_id = await setup(conversations=conversations)
+    first = await service.prepare("When do we ship?", None, [meeting_id])
+    await events(service, first)
+
+    follow_up = await service.prepare("And who disagreed?", first.conversation_id)
+    sent = await events(service, follow_up)
+
+    _, history, _ = router.calls[-1]
+    assert history == [
+        ChatMessage(Role.USER, "When do we ship?"),
+        ChatMessage(Role.ASSISTANT, "An answer."),
+    ]
+    meta = sent[0]
+    assert isinstance(meta, Meta) and meta.history_used == 2
+    _, filters = retriever.searches[-1]
+    assert filters is not None and filters.meeting_ids == (meeting_id,)
+    detail = await conversations.detail(first.conversation_id)
+    assert detail is not None and len(detail.messages) == 4
+
+
+async def test_an_unknown_conversation_is_rejected() -> None:
+    service, _, _, _ = await setup()
+
+    with pytest.raises(ConversationNotFoundError):
+        await service.prepare("Hi?", UUID(int=42))
+
+
+async def test_nothing_is_saved_when_the_model_fails() -> None:
+    conversations = FakeConversationRepository()
+    service, _, _, _ = await setup(llm=FakeLLMClient(fail=True), conversations=conversations)
+    prepared = await service.prepare("When?")
+
+    with pytest.raises(DependencyUnavailableError):
+        await events(service, prepared)
+    assert conversations.conversations == {}
