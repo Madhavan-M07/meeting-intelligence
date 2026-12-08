@@ -13,7 +13,9 @@ class MeetingRepository(Protocol):
 
     async def get(self, meeting_id: UUID) -> Meeting | None: ...
 
-    async def list_page(self, limit: int, cursor: str | None = None) -> MeetingPage: ...
+    async def list_page(
+        self, limit: int, cursor: str | None = None, title_query: str | None = None
+    ) -> MeetingPage: ...
 
     async def set_status(
         self, meeting_id: UUID, status: MeetingStatus, error: str | None = None

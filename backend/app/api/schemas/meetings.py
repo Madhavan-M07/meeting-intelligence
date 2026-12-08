@@ -1,8 +1,9 @@
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.domain.meeting import MeetingStatus
+from app.domain.meeting import Meeting, MeetingPage, MeetingStatus
 from app.services.ingestion import UploadedMeeting
 
 
@@ -24,4 +25,40 @@ class UploadResponse(BaseModel):
             utterance_count=uploaded.utterance_count,
             speakers=uploaded.speakers,
             duration_s=meeting.duration_s,
+        )
+
+
+class MeetingListItem(BaseModel):
+    id: UUID
+    title: str
+    meeting_date: date | None
+    status: MeetingStatus
+    error: str | None
+    duration_s: float
+    speakers: list[str]
+    created_at: datetime
+
+    @classmethod
+    def from_meeting(cls, meeting: Meeting) -> "MeetingListItem":
+        return cls(
+            id=meeting.id,
+            title=meeting.title,
+            meeting_date=meeting.meeting_date,
+            status=meeting.status,
+            error=meeting.error,
+            duration_s=meeting.duration_s,
+            speakers=list(meeting.speakers),
+            created_at=meeting.created_at,
+        )
+
+
+class MeetingListResponse(BaseModel):
+    items: list[MeetingListItem]
+    next_cursor: str | None
+
+    @classmethod
+    def from_page(cls, page: MeetingPage) -> "MeetingListResponse":
+        return cls(
+            items=[MeetingListItem.from_meeting(m) for m in page.items],
+            next_cursor=page.next_cursor,
         )

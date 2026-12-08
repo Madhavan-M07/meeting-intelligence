@@ -1,17 +1,21 @@
-"""Meeting endpoints. See docs/api.md, section 1."""
+"""Meeting endpoints. See docs/api.md, sections 1-2."""
 
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 
-from app.api.deps import get_ingestion_service, get_settings
+from app.api.deps import get_ingestion_service, get_meeting_service, get_settings
 from app.api.errors import PROBLEM_JSON
-from app.api.schemas.meetings import UploadResponse
+from app.api.schemas.meetings import MeetingListResponse, UploadResponse
 from app.config import Settings
 from app.services.ingestion import IngestionService
+from app.services.meetings import MeetingService
 
 MAX_TITLE_LENGTH = 200
+# Pagination limits from docs/api.md (Conventions)
+DEFAULT_PAGE_SIZE = 50
+MAX_PAGE_SIZE = 200
 
 router = APIRouter(prefix="/api/v1/meetings", tags=["meetings"])
 
@@ -45,3 +49,21 @@ async def upload_meeting(
     uploaded = await service.upload(content, file.filename or "", title, meeting_date)
     response.headers["Location"] = f"{router.prefix}/{uploaded.meeting.id}"
     return UploadResponse.from_uploaded(uploaded)
+
+
+@router.get(
+    "",
+    response_model=MeetingListResponse,
+    responses={status.HTTP_400_BAD_REQUEST: {"description": "Invalid cursor", **_PROBLEM}},
+)
+async def list_meetings(
+    service: Annotated[MeetingService, Depends(get_meeting_service)],
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    cursor: Annotated[str | None, Query(description="`next_cursor` from the previous page")] = None,
+    q: Annotated[
+        str | None, Query(max_length=MAX_TITLE_LENGTH, description="Title contains")
+    ] = None,
+) -> MeetingListResponse:
+    """Meetings, newest first."""
+    page = await service.list_meetings(limit, cursor, q)
+    return MeetingListResponse.from_page(page)

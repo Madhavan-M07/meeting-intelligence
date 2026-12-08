@@ -129,3 +129,34 @@ async def test_duplicate_utterance_seq_is_rejected(session: AsyncSession) -> Non
                 meeting_id=meeting.id, seq=0, speaker="Eve", start_s=0.0, text="duplicate"
             )
         )
+
+
+async def test_meetings_know_their_speakers_in_order_of_first_appearance(
+    session: AsyncSession,
+) -> None:
+    repository = SqlMeetingRepository(session)
+    added = await repository.add(new_meeting())
+    await session.commit()
+    session.expunge_all()
+
+    fetched = await repository.get(added.id)
+    page = await repository.list_page(limit=10)
+
+    assert added.speakers == ("Priya", "Bob")
+    assert fetched is not None and fetched.speakers == ("Priya", "Bob")
+    assert page.items[0].speakers == ("Priya", "Bob")
+
+
+async def test_list_page_filters_by_title_case_insensitively(session: AsyncSession) -> None:
+    repository = SqlMeetingRepository(session)
+    for title in ("Beta launch sync", "Q1 planning", "100% done review"):
+        await repository.add(new_meeting(title))
+    await session.commit()
+
+    beta = await repository.list_page(limit=10, title_query="BETA")
+    percent = await repository.list_page(limit=10, title_query="100%")
+    underscore = await repository.list_page(limit=10, title_query="_")
+
+    assert [m.title for m in beta.items] == ["Beta launch sync"]
+    assert [m.title for m in percent.items] == ["100% done review"]
+    assert underscore.items == ()  # "_" is matched literally, not as a wildcard

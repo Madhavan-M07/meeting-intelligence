@@ -23,6 +23,7 @@ class FakeMeetingRepository:
             status=MeetingStatus.PROCESSING,
             error=None,
             duration_s=new.transcript.duration_s,
+            speakers=tuple(new.transcript.speakers),
             summary=None,
             topics=(),
             created_at=now,
@@ -35,8 +36,15 @@ class FakeMeetingRepository:
     async def get(self, meeting_id: UUID) -> Meeting | None:
         return self.meetings.get(meeting_id)
 
-    async def list_page(self, limit: int, cursor: str | None = None) -> MeetingPage:
-        newest_first = sorted(self.meetings.values(), key=lambda m: m.created_at, reverse=True)
+    async def list_page(
+        self, limit: int, cursor: str | None = None, title_query: str | None = None
+    ) -> MeetingPage:
+        matching = [
+            m
+            for m in self.meetings.values()
+            if not title_query or title_query.lower() in m.title.lower()
+        ]
+        newest_first = sorted(matching, key=lambda m: m.created_at, reverse=True)
         return MeetingPage(items=tuple(newest_first[:limit]), next_cursor=None)
 
     async def set_status(

@@ -13,6 +13,7 @@ from app.config import Settings
 from app.db.health import SqlDatabaseProbe
 from app.db.meeting_repository import SqlMeetingRepository
 from app.services.ingestion import IngestionService
+from app.services.meetings import MeetingService
 from app.services.ports import DatabaseProbe, MeetingRepository
 
 
@@ -53,3 +54,9 @@ def get_ingestion_service(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> IngestionService:
     return IngestionService(meetings, max_upload_bytes=settings.max_upload_bytes)
+
+
+def get_meeting_service(
+    meetings: Annotated[MeetingRepository, Depends(get_meeting_repository)],
+) -> MeetingService:
+    return MeetingService(meetings)

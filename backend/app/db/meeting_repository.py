@@ -52,15 +52,27 @@ class SqlMeetingRepository:
                 for u in transcript.utterances
             ],
         )
-        return _to_meeting(row)
+        return _to_meeting(row, tuple(transcript.speakers))
 
     async def get(self, meeting_id: UUID) -> Meeting | None:
         row = await self._session.get(MeetingRow, meeting_id)
-        return _to_meeting(row) if row is not None else None
+        if row is None:
+            return None
+        speakers = await self._speakers_by_meeting([row.id])
+        return _to_meeting(row, speakers.get(row.id, ()))
 
-    async def list_page(self, limit: int, cursor: str | None = None) -> MeetingPage:
-        """Newest first. Pass the returned `next_cursor` to get the following page."""
+    async def list_page(
+        self, limit: int, cursor: str | None = None, title_query: str | None = None
+    ) -> MeetingPage:
+        """Newest first. Pass the returned `next_cursor` to get the following page.
+
+        `title_query` keeps meetings whose title contains it (case-insensitive).
+        """
         query = select(MeetingRow).order_by(MeetingRow.created_at.desc(), MeetingRow.id.desc())
+        if title_query:
+            query = query.where(
+                MeetingRow.title.ilike(f"%{_escape_like(title_query)}%", escape="\\")
+            )
         if cursor is not None:
             created_at, meeting_id = _decode_cursor(cursor)
             query = query.where(
@@ -70,7 +82,11 @@ class SqlMeetingRepository:
 
         page, has_more = rows[:limit], len(rows) > limit
         next_cursor = _encode_cursor(page[-1]) if has_more else None
-        return MeetingPage(items=tuple(_to_meeting(r) for r in page), next_cursor=next_cursor)
+        speakers = await self._speakers_by_meeting([r.id for r in page])
+        return MeetingPage(
+            items=tuple(_to_meeting(r, speakers.get(r.id, ())) for r in page),
+            next_cursor=next_cursor,
+        )
 
     async def set_status(
         self, meeting_id: UUID, status: MeetingStatus, error: str | None = None
@@ -81,8 +97,24 @@ class SqlMeetingRepository:
             .values(status=status.value, error=error, updated_at=func.now())
         )
 
+    async def _speakers_by_meeting(self, meeting_ids: list[UUID]) -> dict[UUID, tuple[str, ...]]:
+        """Speaker names per meeting, in order of first appearance. One query for all meetings."""
+        if not meeting_ids:
+            return {}
+        first_seq = func.min(UtteranceRow.seq)
+        rows = await self._session.execute(
+            select(UtteranceRow.meeting_id, UtteranceRow.speaker)
+            .where(UtteranceRow.meeting_id.in_(meeting_ids))
+            .group_by(UtteranceRow.meeting_id, UtteranceRow.speaker)
+            .order_by(UtteranceRow.meeting_id, first_seq)
+        )
+        speakers: dict[UUID, list[str]] = {}
+        for meeting_id, speaker in rows:
+            speakers.setdefault(meeting_id, []).append(speaker)
+        return {meeting_id: tuple(names) for meeting_id, names in speakers.items()}
 
-def _to_meeting(row: MeetingRow) -> Meeting:
+
+def _to_meeting(row: MeetingRow, speakers: tuple[str, ...]) -> Meeting:
     return Meeting(
         id=row.id,
         title=row.title,
@@ -92,11 +124,17 @@ def _to_meeting(row: MeetingRow) -> Meeting:
         status=MeetingStatus(row.status),
         error=row.error,
         duration_s=row.duration_s,
+        speakers=speakers,
         summary=row.summary,
         topics=tuple(row.topics),
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+def _escape_like(text: str) -> str:
+    """Make %, _ and backslash in user input match literally in a LIKE pattern."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _encode_cursor(row: MeetingRow) -> str:

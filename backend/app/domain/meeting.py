@@ -34,6 +34,7 @@ class Meeting:
     status: MeetingStatus
     error: str | None  # set when status is FAILED
     duration_s: float
+    speakers: tuple[str, ...]  # in order of first appearance
     summary: str | None  # filled by extraction
     topics: tuple[str, ...]
     created_at: datetime

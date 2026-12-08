@@ -101,7 +101,7 @@ The UI polls `GET /meetings/{id}` every 2 s until `status` is `ready` or `failed
 
 ## 2. `GET /meetings?limit=&cursor=&q=`
 
-`q` filters by title. Response `200`:
+`q` filters by title (case-insensitive, "contains"). Newest first. Response `200`:
 ```json
 {
   "items": [{
@@ -109,6 +109,7 @@ The UI polls `GET /meetings/{id}` every 2 s until `status` is `ready` or `failed
     "title": "Beta launch sync",
     "meeting_date": "2026-12-01",
     "status": "ready",
+    "error": null,
     "duration_s": 2710.0,
     "speakers": ["Priya", "Bob", "Chen"],
     "decision_count": 4,
@@ -118,6 +119,7 @@ The UI polls `GET /meetings/{id}` every 2 s until `status` is `ready` or `failed
   "next_cursor": null
 }
 ```
+`decision_count` and `open_action_item_count` are added with outcome extraction (ADR 0006); until then they are absent.
 
 ## 3. `GET /meetings/{id}`
 

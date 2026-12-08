@@ -68,3 +68,43 @@ def test_missing_file_is_rejected() -> None:
     response = client_with(FakeMeetingRepository()).post(URL, data={"title": "no file"})
 
     assert response.status_code == 422
+
+
+def upload(client: TestClient, filename: str, title: str) -> None:
+    response = client.post(
+        URL, files={"file": (filename, VALID, "text/plain")}, data={"title": title}
+    )
+    assert response.status_code == 202
+
+
+def test_list_returns_uploaded_meetings_with_speakers() -> None:
+    client = client_with(FakeMeetingRepository())
+    upload(client, "a.txt", "Beta sync")
+
+    response = client.get(URL)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["next_cursor"] is None
+    [item] = body["items"]
+    assert item["title"] == "Beta sync"
+    assert item["status"] == "processing"
+    assert item["speakers"] == ["Priya", "Bob"]
+    assert item["error"] is None
+
+
+def test_list_filters_by_title() -> None:
+    client = client_with(FakeMeetingRepository())
+    upload(client, "a.txt", "Beta sync")
+    upload(client, "b.txt", "Q1 planning")
+
+    response = client.get(URL, params={"q": "  q1 "})
+
+    assert [m["title"] for m in response.json()["items"]] == ["Q1 planning"]
+
+
+def test_list_rejects_limit_outside_1_to_200() -> None:
+    client = client_with(FakeMeetingRepository())
+
+    assert client.get(URL, params={"limit": 0}).status_code == 422
+    assert client.get(URL, params={"limit": 201}).status_code == 422
