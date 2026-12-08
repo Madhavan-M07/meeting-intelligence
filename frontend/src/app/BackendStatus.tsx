@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { getHealth } from '../api/health'
+import { getHealth } from '../api/client'
+import './BackendStatus.css'
 
 const POLL_INTERVAL_MS = 15_000
 
