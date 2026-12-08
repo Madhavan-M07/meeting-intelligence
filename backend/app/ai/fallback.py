@@ -97,7 +97,13 @@ class FallbackLLMClient:
     def _failed(self, index: int, client: ModelClient, error: ModelCallError) -> None:
         if error.unavailable:
             self._skip_until[index] = self._clock() + self._cooldown_s
+        # Details go in the message: no log formatter is configured, so `extra` alone is not shown.
+        # The reason is an HTTP status or error type, never transcript text.
+        skipping = f"; skipping it for {self._cooldown_s:.0f}s" if error.unavailable else ""
         logger.warning(
-            "model call failed",
+            "model call failed: %s (%s)%s",
+            client.model_name,
+            error,
+            skipping,
             extra={"model": client.model_name, "reason": str(error), "cooldown": error.unavailable},
         )

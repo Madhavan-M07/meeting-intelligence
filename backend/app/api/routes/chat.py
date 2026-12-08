@@ -67,6 +67,8 @@ async def _encode(events: AsyncIterator[ChatEvent]) -> AsyncIterator[bytes]:
             name, payload = _payload(event)
             yield _sse(name, payload)
     except DomainError as error:
+        # Expected (e.g. every model failed), but the client is the only one told: log it too.
+        logger.warning("Chat stream ended with an error: %s", error)
         yield _sse("error", problem_body(error))
     except Exception:  # API boundary: log it, tell the client, never leave the stream hanging
         logger.exception("Chat stream failed")

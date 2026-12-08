@@ -76,7 +76,16 @@ async def test_json_falls_back_when_the_first_model_fails(
     reply = await client.generate_json("sys", QUESTION, SCHEMA)
 
     assert reply == {"from": "ollama"}
-    assert "model call failed" in caplog.text
+    assert "model call failed: gemini (gemini: HTTP 429); skipping it for 60s" in caplog.text
+
+
+async def test_a_bad_reply_is_logged_without_a_skip(caplog: pytest.LogCaptureFixture) -> None:
+    bad = StubModel("gemini", works=False, unavailable=False)
+
+    await FallbackLLMClient([bad, StubModel("ollama")]).generate_json("sys", QUESTION, SCHEMA)
+
+    assert "model call failed: gemini (gemini: HTTP 429)" in caplog.text
+    assert "skipping" not in caplog.text
 
 
 async def test_json_raises_unavailable_when_every_model_fails() -> None:

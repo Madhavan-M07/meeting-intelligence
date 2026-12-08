@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_chat_service
@@ -93,7 +94,9 @@ def test_nothing_found_is_a_not_answered_stream() -> None:
     assert events[-1] == ("done", {"answered": False})
 
 
-def test_model_failure_mid_stream_becomes_an_error_event() -> None:
+def test_model_failure_mid_stream_becomes_an_error_event(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     response = client_for(FakeLLMClient(fail=True)).post(URL, json={"question": "When?"})
 
     events = parse_sse(response.text)
@@ -102,6 +105,7 @@ def test_model_failure_mid_stream_becomes_an_error_event() -> None:
     assert name == "error"
     assert problem["status"] == 503
     assert problem["title"]
+    assert "Chat stream ended with an error: Dependency unavailable: llm" in caplog.text
 
 
 def test_a_follow_up_continues_the_conversation_from_meta() -> None:
