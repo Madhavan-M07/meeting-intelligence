@@ -1,0 +1,6 @@
+# Normalise line endings: LF in the repo and in Linux containers, regardless of OS.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
