@@ -1,0 +1,143 @@
+.upload__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.upload__drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-6) var(--space-4);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  text-align: center;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition:
+    border-color 0.2s var(--ease),
+    background 0.2s var(--ease);
+}
+
+.upload__drop:hover,
+.upload__drop--active {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}
+
+.upload__drop:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.upload__drop--chosen {
+  border-style: solid;
+}
+
+.upload__drop strong {
+  word-break: break-word;
+}
+
+.upload__drop-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: var(--space-2);
+  border-radius: 50%;
+  background: var(--surface-hover);
+}
+
+.upload__problem {
+  margin: 0;
+  color: var(--error);
+  font-size: 0.875rem;
+}
+
+.upload__fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.field input {
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.field input:focus {
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+.upload__error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.upload__lines {
+  margin: 0;
+  padding-left: var(--space-6);
+  font-size: 0.85rem;
+}
+
+.upload__success {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--ok) 40%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--ok) 6%, var(--surface-raised));
+  font-size: 0.875rem;
+  animation: rise-in 0.3s var(--ease);
+}
+
+.upload__success > svg {
+  flex-shrink: 0;
+  color: var(--ok);
+}
+
+.upload__open {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+.upload__help {
+  font-size: 0.85rem;
+}
+
+.upload__help summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.upload__help pre {
+  margin: var(--space-2) 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-small);
+  background: var(--surface-hover);
+}
+
+.upload__help p {
+  margin: 0;
+}
