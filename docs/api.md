@@ -1,7 +1,7 @@
 # API contract (v1)
 
 Two kinds of calls:
-- **Part A — Frontend → Backend:** our REST + SSE API (5 product endpoints + 2 health checks).
+- **Part A — Frontend → Backend:** our REST + SSE API (8 product endpoints + 2 health checks).
 - **Part B — Backend → AI:** 3 LLM calls (Gemini, falling back to a local Ollama model; ADR 0010) and the local embedding model.
 
 The running backend serves the generated OpenAPI spec at `/openapi.json` and interactive docs at `/docs`.
@@ -22,7 +22,10 @@ Base path `/api/v1`. JSON unless stated otherwise.
 | 2 | GET | `/meetings` | Meetings | List meetings |
 | 3 | GET | `/meetings/{id}` | Meeting detail | Meeting + summary + stats + decisions + action items + status (polled while processing) |
 | 4 | GET | `/meetings/{id}/utterances` | Meeting detail | Transcript lines |
-| 5 | POST | `/chat` | Meetings, Meeting detail | Ask a question; answer streams back over SSE |
+| 5 | POST | `/chat` | Ask AI, Meeting detail | Ask a question; answer streams back over SSE and is saved |
+| 6 | GET | `/conversations` | Memory | List saved conversations |
+| 7 | GET | `/conversations/{id}` | Memory, Ask AI | One conversation with its messages and citations |
+| 8 | DELETE | `/conversations/{id}` | Memory | Forget a conversation |
 | – | GET | `/health`, `/health/ready` | Docker / load balancer | Liveness / readiness |
 | *planned* | POST | `/transcriptions` | Meetings | Audio → canonical transcript |
 
@@ -183,25 +186,23 @@ Request:
 ```json
 {
   "question": "And what about Chen?",
-  "history": [
-    { "role": "user", "text": "What did Bob say about QA?" },
-    { "role": "assistant", "text": "Bob said QA needs two more days [S2]." }
-  ],
-  "meeting_ids": ["3f1c…"]
+  "conversation_id": "9b2e…",
+  "meeting_ids": null
 }
 ```
 - `question`: 1–1000 characters (surrounding whitespace is ignored).
-- `history` (optional): earlier turns of this conversation, oldest first, as the client shows them. At most 20
-  messages of up to 4000 characters; only the last 6 are used. The server stores no conversations: the client
-  keeps the chat and sends it back, so follow-ups ("and what about Chen?") work without a database table.
-- `meeting_ids` (optional, max 100): limit the question to these meetings. `null` or missing searches all `ready` meetings.
+- `conversation_id` (optional): continue a saved conversation. Leave it out to start a new one; its id comes back
+  in the `meta` event. The server keeps the conversation (episodic memory) and gives the router and the answer its
+  last 6 messages (short-term memory), so follow-ups ("and what about Chen?") work. Unknown id → `404` before streaming.
+- `meeting_ids` (optional, max 100): limit a **new** conversation to these meetings. `null` or missing searches all
+  `ready` meetings. A follow-up keeps the scope its conversation started with.
 - Invalid requests get `422` before any model is called.
 
 Response `200`, `Content-Type: text/event-stream`. Events in order:
 
 ```
 event: meta
-data: {"route":"speaker_specific","filters":{"speaker":"Bob"},"standalone_question":"What did Bob say about QA?"}
+data: {"conversation_id":"9b2e…","route":"speaker_specific","filters":{"speaker":"Bob"},"standalone_question":"What did Bob say about QA?","history_used":2}
 
 event: token
 data: {"text":"Bob said QA needs two more days "}
@@ -215,8 +216,12 @@ data: {"citations":[{"label":"S2","meeting_id":"3f1c…","meeting_title":"Beta l
 event: done
 data: {"answered":true}
 ```
+`history_used` is how many earlier messages the models were given. The question and its answer (with citations)
+are saved just before `done`, so after `done` the conversation can be continued. Nothing is saved if the answer
+fails or the client disconnects mid-stream.
+
 On failure (e.g. no model reachable: `503`), an `error` event carries a Problem Details object and the stream
-ends. Failures before streaming starts (validation) are normal HTTP error responses.
+ends. Failures before streaming starts (validation, unknown conversation) are normal HTTP error responses.
 
 **How citations work:** the answer text contains markers like `[S2]`. The `citations` event maps each label to
 its transcript line, and the UI turns every marker into a clickable chip. The backend removes any marker that does not
@@ -225,6 +230,33 @@ shows no chip for them. Each line is labelled once even when two retrieved chunk
 `answered: false` means no valid citation: the meetings don't cover the question, and the text says so. If search
 finds nothing at all, the model is not called and the fixed "not covered" answer is sent.
 Until outcome extraction exists, the `summary`, `decisions` and `action_items` routes are also answered from search.
+
+## 6. Conversations (memory)
+
+`GET /conversations?limit=&cursor=&q=`: most recently active first; `q` filters by title (the first question).
+```json
+{
+  "items": [{
+    "id": "9b2e…",
+    "title": "What did Bob say about QA?",
+    "scope_meeting_ids": null,
+    "message_count": 4,
+    "created_at": "2026-12-08T10:15:00Z",
+    "updated_at": "2026-12-08T10:17:00Z"
+  }],
+  "next_cursor": null
+}
+```
+`scope_meeting_ids: null` means all meetings.
+
+`GET /conversations/{id}`: the same fields plus `messages`, oldest first:
+```json
+{ "role": "assistant", "text": "Bob said QA needs two more days [S2].", "citations": [ /* Citation */ ],
+  "answered": true, "created_at": "2026-12-08T10:15:04Z" }
+```
+User messages have `citations: []` and `answered: null`.
+
+`DELETE /conversations/{id}` → `204`: forgets the conversation and its messages. Unknown id → `404`.
 
 ## Health
 

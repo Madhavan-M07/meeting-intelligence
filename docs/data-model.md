@@ -144,19 +144,22 @@ CREATE TABLE conversations (
     id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     title             text NOT NULL,              -- first question, truncated
     scope_meeting_ids uuid[],                     -- null = all meetings
-    created_at        timestamptz NOT NULL DEFAULT now()
+    created_at        timestamptz NOT NULL DEFAULT now(),
+    updated_at        timestamptz NOT NULL DEFAULT now()   -- last message; the list is ordered by it
 );
+CREATE INDEX ix_conversations_updated ON conversations (updated_at, id);
 
 CREATE TABLE messages (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    position        int  NOT NULL,                -- order; a question and its answer share created_at
     role            message_role NOT NULL,
     content         text NOT NULL,
     citations       jsonb,                        -- assistant only: [{label, meeting_id, seq, speaker, start_s, quote}]
     answered        boolean,                      -- assistant only: false = "not discussed"
-    created_at      timestamptz NOT NULL DEFAULT now()
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (conversation_id, position)            -- also the index for reading a conversation in order
 );
-CREATE INDEX ix_messages_conversation ON messages (conversation_id, created_at);
 
 -- Observability: one row per answered question
 CREATE TABLE query_traces (

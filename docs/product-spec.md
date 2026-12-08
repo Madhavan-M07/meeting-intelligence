@@ -52,13 +52,14 @@ Every AI-generated sentence that states a fact links to the transcript line it c
 
 ## 3. Screens
 
-Two screens. Light and dark theme.
+Four screens behind a sidebar (collapsible; a drawer on small screens). Light and dark theme.
 
 ### 3.1 Meetings (home)
 - Upload dropzone (`.txt`, `.vtt`), with optional title and date.
 - Meeting list: title, date, duration, speakers, status badge (`Processing…` / `Ready` / `Failed` + reason),
   counts of decisions and open action items. Search box (title filter).
-- Ask box: questions across all ready meetings (same chat panel as in 3.2).
+- Workspace stats: meetings, ready to ask, time analysed, speakers.
+- Ask box: sends a question to the Ask AI screen (3.3).
 
 ### 3.2 Meeting detail
 
@@ -79,9 +80,20 @@ Two screens. Light and dark theme.
 - Ask panel scoped to this meeting: streaming answer, citation chips, "not discussed" state, follow-up questions.
 - Clicking a citation chip, decision or action item scrolls the transcript to that line and highlights it.
 
+### 3.3 Ask AI
+- The chat panel of 3.2 across all ready meetings, with suggested questions.
+- Citation chips and "Jump to timestamp" open the cited meeting at that line (`/meetings/{id}?line={seq}`).
+
+### 3.4 Memory
+- What the assistant remembers, as four kinds of memory with live numbers: short-term (the current chat's recent
+  messages), episodic (saved conversations), semantic (knowledge from meetings), long-term (everything in Postgres).
+- Conversations: search, read with citation chips, continue in Ask AI, or forget (with confirmation).
+- Knowledge: people across meetings; decisions, action items and topics arrive with outcome extraction.
+- Analytics: usage numbers; answer quality, latency and model usage arrive with query traces.
+
 ## 4. Out of scope for now
 
 Authentication and multiple users (single workspace), editing transcripts, live meeting capture,
 languages other than English, calendar or Slack integrations.
-Also not built yet: deleting meetings, an action-item board (mark done / dismiss), chat history screens,
+Also not built yet: deleting meetings, an action-item board (mark done / dismiss),
 audio playback, sharing and exporting.
