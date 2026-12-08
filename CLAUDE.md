@@ -18,7 +18,7 @@ and a containerised setup. **Prefer a simple, working solution over an over-engi
 |---|---|
 | `docs/product-spec.md` | Accepted upload formats, what the user gets, screens |
 | `docs/architecture.md` | Frontend / backend / AI split, backend layers, **dependency rule**, frontend structure, key flows |
-| `docs/api.md` | All 5 endpoints with request/response shapes, SSE events, errors; the 3 Claude calls + embeddings |
+| `docs/api.md` | All 5 endpoints with request/response shapes, SSE events, errors; the 3 LLM calls + embeddings |
 | `docs/data-model.md` | Postgres schema (tables, indexes, constraints) and design notes |
 | `docs/engineering-standards.md` | Clean code principles, tooling, testing, git, docs rules |
 | `docs/decisions/` | ADRs: **why** each choice was made (stack, chunking, embeddings, pgvector, RRF, models, extraction, evals, no framework) |
@@ -33,7 +33,7 @@ If a change affects the API or the schema, update `docs/api.md` / `docs/data-mod
 |---|---|
 | Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async) + Alembic, uv |
 | Database | PostgreSQL 16 + pgvector (HNSW) + full-text `tsvector` |
-| AI | Official `anthropic` SDK: answers `claude-opus-5-5`, routing `claude-haiku-5-5`; embeddings `bge-small-en-v1.5` via fastembed; no LangChain/LlamaIndex (ADR 0009) |
+| AI | Free models (ADR 0010): `gemini-3.5-flash` via the official `google-genai` SDK, fallback `qwen2.5:3b` via Ollama's HTTP API; embeddings `bge-small-en-v1.5` via fastembed; no LangChain/LlamaIndex (ADR 0009) |
 | Frontend | React 19 + Vite 8 + TypeScript 7 (strict), TanStack Query, types generated from OpenAPI (from milestone 4) |
 | Infra | Docker Compose (`db`, `backend`, `frontend`) |
 | Quality | ruff, mypy --strict, pytest · oxlint, Prettier, tsc strict, Vitest · pre-commit + CI |
@@ -73,7 +73,7 @@ meeting-intelligence/
 
 - **Backend dependency direction:** `api → services → {ingestion, retrieval, ai, db} → domain`. Never the other way round.
 - `api/` is thin: validate → call one service method → return. No business logic, SQL or prompts.
-- Only `ai/` imports `anthropic` or `fastembed`. Only `db/` contains SQL/ORM code. `domain/` imports nothing from the app.
+- Only `ai/` imports `google.genai` or `fastembed` or calls Ollama. Only `db/` contains SQL/ORM code. `domain/` imports nothing from the app.
 - Services depend on `Protocol` interfaces (`LLMClient`, `Embedder`, `Retriever`, repositories), injected via `api/deps.py`. No global clients.
 - Frontend: features don't import each other; components never call `fetch`; no `any`.
 
@@ -82,8 +82,8 @@ meeting-intelligence/
 1. **Ingest** — parse + validate (sync, 422 with line numbers on errors) → store utterances → `202 processing`.
 2. **Background** — extract decisions/action items with citations (ADR 0006) → chunk: speaker-turn windows
    ~400 tokens, 1-utterance overlap, context header (ADR 0001) → embed + index (ADR 0002, 0003) → `ready`.
-3. **Ask** — Haiku routes + extracts filters (ADR 0005) → hybrid search, RRF k=60, top 5–8 (ADR 0004), or
-   outcome tables, or the full transcript for a single-meeting summary → Opus streams the answer over SSE →
+3. **Ask** — the LLM routes + extracts filters (ADR 0005, 0010) → hybrid search, RRF k=60, top 5–8 (ADR 0004), or
+   outcome tables, or the full transcript for a single-meeting summary → the LLM streams the answer over SSE →
    citations validated → trace logged.
 
 Canonical transcript format (WebVTT also accepted):
@@ -115,8 +115,8 @@ Full list in `docs/engineering-standards.md`. The essentials:
 - Config only via `app/config.py`. No hard-coded keys, model IDs or URLs.
 - Prompts are versioned files in `app/ai/prompts/`, never inline strings.
 - Raise specific domain errors; map them to RFC 9457 problem responses in `api/errors.py`. Never swallow exceptions.
-- **Claude API:** official SDK only; exact model IDs (no date suffixes); structured outputs (`output_config.format`)
-  for JSON, no assistant prefill; stream answers; catch specific SDK errors (`RateLimitError`, `APIStatusError`, ...).
+- **LLMs:** all calls go through the `LLMClient` interface (`FallbackLLMClient`: Gemini, then Ollama); model IDs from config;
+  JSON via a response schema, never parsed from free text; stream answers; client errors become `ModelCallError`, never swallowed.
 - Conventional Commits; small PRs; docs change in the same PR as the code.
 
 ## Testing & evals

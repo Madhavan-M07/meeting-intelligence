@@ -13,7 +13,7 @@ Every answer is grounded in the transcript and cites **who said it and when**. C
 
 ```bash
 git clone <repo-url> && cd meeting-intelligence
-cp .env.example .env          # add ANTHROPIC_API_KEY (needed from the AI milestones on)
+cp .env.example .env          # optional: add a free GEMINI_API_KEY; without it the local Ollama model is used
 docker compose up --build
 ```
 
@@ -62,10 +62,11 @@ flowchart LR
     UI["Frontend<br/>React + Vite"] -- "REST + SSE" --> API["Backend<br/>FastAPI"]
     API --> SVC["Services"]
     SVC --> RET["Retrieval<br/>vector + full-text + RRF"]
-    SVC --> AI["AI layer<br/>Claude · embeddings · guardrails"]
+    SVC --> AI["AI layer<br/>LLMs · embeddings · guardrails"]
     RET --> PG[("Postgres + pgvector")]
     SVC --> PG
-    AI --> CLAUDE["Claude API"]
+    AI --> GEMINI["Gemini API (free tier)"]
+    AI -. fallback .-> OLLAMA["Ollama (local model)"]
 ```
 
 | Document | What's in it |
@@ -98,7 +99,7 @@ _To be written by the author._
 
 | Area | Final choice | Alternatives considered | Details |
 |---|---|---|---|
-| LLM | Claude Opus 5.5 (answers, extraction), Claude Haiku 5.5 (routing) | Sonnet, GPT-class, local models | [ADR 0005](docs/decisions/0005-llm-selection-and-routing.md) |
+| LLM | `gemini-3.5-flash` (free tier), local `qwen2.5:3b` via Ollama as fallback | Claude (paid), OpenAI (no free tier), local model only | [ADR 0010](docs/decisions/0010-free-llms-gemini-with-local-fallback.md) |
 | Embeddings | `bge-small-en-v1.5`, local via fastembed | Voyage, OpenAI, bge-m3 | [ADR 0002](docs/decisions/0002-embedding-model.md) |
 | Vector database | Postgres + pgvector (HNSW) | Chroma, Qdrant, Pinecone | [ADR 0003](docs/decisions/0003-vector-store.md) |
 | Orchestration | None: thin own code + official SDK | LangChain, LlamaIndex | [ADR 0009](docs/decisions/0009-no-orchestration-framework.md) |

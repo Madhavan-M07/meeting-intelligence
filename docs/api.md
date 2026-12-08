@@ -2,7 +2,7 @@
 
 Two kinds of calls:
 - **Part A — Frontend → Backend:** our REST + SSE API (5 product endpoints + 2 health checks).
-- **Part B — Backend → AI:** 3 Claude calls (via the official SDK) and the local embedding model.
+- **Part B — Backend → AI:** 3 LLM calls (Gemini, falling back to a local Ollama model; ADR 0010) and the local embedding model.
 
 The running backend serves the generated OpenAPI spec at `/openapi.json` and interactive docs at `/docs`.
 **This document is the design; the generated spec is the source of truth for exact fields.**
@@ -165,7 +165,8 @@ While `processing`, `summary` is `null` and `topics`, `decisions` and `action_it
 
 ## 4. `GET /meetings/{id}/utterances?from_seq=&limit=&q=`
 
-`from_seq` lets the UI load the transcript around a cited line. `q` searches within the transcript.
+`from_seq` lets the UI load the transcript around a cited line; pass `next_cursor` as `from_seq` for the next page.
+`q` searches within the transcript (case-insensitive, "contains"). Unknown meeting → `404`.
 ```json
 {
   "items": [
@@ -181,19 +182,26 @@ While `processing`, `summary` is `null` and `topics`, `decisions` and `action_it
 Request:
 ```json
 {
-  "question": "What did Bob say about QA?",
-  "conversation_id": null,
+  "question": "And what about Chen?",
+  "history": [
+    { "role": "user", "text": "What did Bob say about QA?" },
+    { "role": "assistant", "text": "Bob said QA needs two more days [S2]." }
+  ],
   "meeting_ids": ["3f1c…"]
 }
 ```
-- `conversation_id: null` starts a new conversation; pass an id for follow-ups ("and what about Chen?").
-- `meeting_ids: null` searches all `ready` meetings.
+- `question`: 1–1000 characters (surrounding whitespace is ignored).
+- `history` (optional): earlier turns of this conversation, oldest first, as the client shows them. At most 20
+  messages of up to 4000 characters; only the last 6 are used. The server stores no conversations: the client
+  keeps the chat and sends it back, so follow-ups ("and what about Chen?") work without a database table.
+- `meeting_ids` (optional, max 100): limit the question to these meetings. `null` or missing searches all `ready` meetings.
+- Invalid requests get `422` before any model is called.
 
 Response `200`, `Content-Type: text/event-stream`. Events in order:
 
 ```
 event: meta
-data: {"conversation_id":"c55e…","message_id":"m81b…","route":"speaker_specific","filters":{"speaker":"Bob"}}
+data: {"route":"speaker_specific","filters":{"speaker":"Bob"},"standalone_question":"What did Bob say about QA?"}
 
 event: token
 data: {"text":"Bob said QA needs two more days "}
@@ -205,14 +213,18 @@ event: citations
 data: {"citations":[{"label":"S2","meeting_id":"3f1c…","meeting_title":"Beta launch sync","seq":121,"speaker":"Bob","start_s":747.1,"quote":"Agreed, but QA needs two more days."}]}
 
 event: done
-data: {"answered":true,"trace_id":"t09d…"}
+data: {"answered":true}
 ```
-On failure, an `error` event carries a Problem Details object and the stream ends.
+On failure (e.g. no model reachable: `503`), an `error` event carries a Problem Details object and the stream
+ends. Failures before streaming starts (validation) are normal HTTP error responses.
 
 **How citations work:** the answer text contains markers like `[S2]`. The `citations` event maps each label to
 its transcript line, and the UI turns every marker into a clickable chip. The backend removes any marker that does not
-match a line it actually gave the model (guardrail) before sending `citations`.
-`answered: false` means the meetings don't cover the question, and the text says so.
+match a line it actually gave the model (guardrail): those markers never appear in `citations`, and the UI
+shows no chip for them. Each line is labelled once even when two retrieved chunks share it.
+`answered: false` means no valid citation: the meetings don't cover the question, and the text says so. If search
+finds nothing at all, the model is not called and the fixed "not covered" answer is sent.
+Until outcome extraction exists, the `summary`, `decisions` and `action_items` routes are also answered from search.
 
 ## Health
 
@@ -223,7 +235,7 @@ match a line it actually gave the model (guardrail) before sending `citations`.
 
 # Part B — Backend → AI
 
-All model access goes through `app/ai/`. Nothing else imports `anthropic` or `fastembed`.
+All model access goes through `app/ai/`. Nothing else imports `google.genai` or `fastembed` or calls Ollama.
 
 ## Internal interfaces (`app/ai/`)
 
@@ -245,14 +257,15 @@ class Embedder(Protocol):
 
 | # | Call | When | Model | Input | Output |
 |---|---|---|---|---|---|
-| B1 | **Outcome extraction** | Once per meeting, background job | `claude-opus-5-5`, structured output | Full transcript, each line labelled `[seq] (HH:MM:SS) Speaker: text` | `summary`, `topics[]`, `decisions[]`, `action_items[]`, each with `source_seqs` |
-| B2 | **Route + rewrite** | Every question | `claude-haiku-5-5`, structured output | Question + last 3 turns of the conversation + known speaker names | `route`, `filters {speaker?, meeting_ids?}`, `standalone_question` |
-| B3 | **Answer** | Every question | `claude-opus-5-5`, streamed | Route-specific system prompt + context lines labelled `[S1]…[Sn]` + standalone question | Answer text with `[Sn]` markers, or the "not discussed" answer |
+| B1 | **Outcome extraction** | Once per meeting, background job | LLM, JSON schema | Full transcript, each line labelled `[seq] (HH:MM:SS) Speaker: text` | `summary`, `topics[]`, `decisions[]`, `action_items[]`, each with `source_seqs` |
+| B2 | **Route + rewrite** | Every question | LLM, JSON schema | Question + last 3 turns of the conversation + known speaker names | `route`, `filters {speaker?, meeting_ids?}`, `standalone_question` |
+| B3 | **Answer** | Every question | LLM, streamed | Route-specific system prompt + context lines labelled `[S1]…[Sn]` + standalone question | Answer text with `[Sn]` markers, or the "not discussed" answer |
 | E1 | **Embed chunks** | Ingest | local `bge-small-en-v1.5` | Chunk header + text | 384-dim vectors |
 | E2 | **Embed query** | Every question (routes that use search) | local `bge-small-en-v1.5` | `standalone_question` | 384-dim vector |
 
-**Cost per uploaded meeting:** 1 Claude call (B1) + local embeddings.
-**Cost per question:** 2 Claude calls (B2 + B3) + 1 local embedding + 2 SQL searches.
+**Per uploaded meeting:** 1 LLM call (B1) + local embeddings.
+**Per question:** 2 LLM calls (B2 + B3) + 1 local embedding + 2 SQL searches.
+All of it is free: Gemini free tier (rate-limited) or the local model.
 Offline only: an LLM judge for evals (ADR 0007). It is never called by the product.
 
 ### B1 output schema
