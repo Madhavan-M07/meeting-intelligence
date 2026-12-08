@@ -1,0 +1,138 @@
+.transcript__count {
+  font-size: 0.82rem;
+}
+
+.transcript__tools {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.transcript__search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  height: 34px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.transcript__search:focus-within {
+  border-color: var(--border-strong);
+}
+
+.transcript__search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.transcript__speaker {
+  height: 34px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.transcript__hidden-note {
+  margin: 0 0 var(--space-3);
+  font-size: 0.85rem;
+}
+
+/* Scrolls on its own, so the Ask panel beside it stays in view. */
+.transcript__lines {
+  position: relative;
+  max-height: min(70vh, 720px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scroll-behavior: smooth;
+}
+
+/* The timeline rail behind the dots. */
+.transcript__lines::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 87px;
+  width: 1px;
+  background: var(--border);
+  content: '';
+}
+
+.transcript__line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 76px 20px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border-radius: var(--radius-small);
+  transition: background 0.3s var(--ease);
+}
+
+.transcript__line:hover {
+  background: var(--surface-hover);
+}
+
+.transcript__line.is-active {
+  background: var(--highlight);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.transcript__time {
+  justify-self: end;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.transcript__time:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.transcript__dot {
+  justify-self: center;
+  width: 9px;
+  height: 9px;
+  margin-top: 7px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--border-strong);
+  z-index: 1;
+}
+
+.is-active .transcript__dot {
+  background: var(--accent);
+}
+
+.transcript__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.transcript__body p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
