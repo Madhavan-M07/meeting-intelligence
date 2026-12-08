@@ -108,3 +108,37 @@ def test_list_rejects_limit_outside_1_to_200() -> None:
 
     assert client.get(URL, params={"limit": 0}).status_code == 422
     assert client.get(URL, params={"limit": 201}).status_code == 422
+
+
+def test_get_meeting_returns_detail_with_talk_time() -> None:
+    client = client_with(FakeMeetingRepository())
+    created = client.post(URL, files={"file": ("a.txt", VALID, "text/plain")}).json()
+
+    response = client.get(f"{URL}/{created['id']}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"] == "a"
+    assert body["source_filename"] == "a.txt"
+    assert body["status"] == "processing"
+    assert body["summary"] is None
+    assert body["topics"] == []
+    # Priya speaks 00:01-00:09; Bob's line is the last one, so it has no end time
+    assert body["speakers"] == [
+        {"name": "Priya", "talk_time_s": 8.0, "talk_time_pct": 100.0, "utterance_count": 1},
+        {"name": "Bob", "talk_time_s": 0.0, "talk_time_pct": 0.0, "utterance_count": 1},
+    ]
+
+
+def test_get_unknown_meeting_returns_404_problem() -> None:
+    response = client_with(FakeMeetingRepository()).get(
+        f"{URL}/00000000-0000-0000-0000-000000000000"
+    )
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.json()["title"] == "Meeting not found"
+
+
+def test_get_meeting_with_malformed_id_is_rejected() -> None:
+    assert client_with(FakeMeetingRepository()).get(f"{URL}/not-a-uuid").status_code == 422

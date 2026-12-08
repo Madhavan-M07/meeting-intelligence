@@ -1,13 +1,14 @@
-"""Meeting endpoints. See docs/api.md, sections 1-2."""
+"""Meeting endpoints. See docs/api.md, sections 1-3."""
 
 from datetime import date
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 
 from app.api.deps import get_ingestion_service, get_meeting_service, get_settings
 from app.api.errors import PROBLEM_JSON
-from app.api.schemas.meetings import MeetingListResponse, UploadResponse
+from app.api.schemas.meetings import MeetingDetailResponse, MeetingListResponse, UploadResponse
 from app.config import Settings
 from app.services.ingestion import IngestionService
 from app.services.meetings import MeetingService
@@ -67,3 +68,15 @@ async def list_meetings(
     """Meetings, newest first."""
     page = await service.list_meetings(limit, cursor, q)
     return MeetingListResponse.from_page(page)
+
+
+@router.get(
+    "/{meeting_id}",
+    response_model=MeetingDetailResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"description": "No such meeting", **_PROBLEM}},
+)
+async def get_meeting(
+    meeting_id: UUID, service: Annotated[MeetingService, Depends(get_meeting_service)]
+) -> MeetingDetailResponse:
+    """One meeting with status, summary and talk time per speaker. Polled while processing."""
+    return MeetingDetailResponse.from_detail(await service.get_meeting(meeting_id))

@@ -159,7 +159,9 @@ Response `200`:
   "created_at": "2026-12-08T10:15:00Z"
 }
 ```
-While `processing`, `summary` is `null` and `topics`, `decisions` and `action_items` are empty. When `failed`, `error` says why.
+While `processing`, `summary` is `null` and `topics`, `decisions` and `action_items` are empty.
+`decision_count`, `open_action_item_count`, `decisions` and `action_items` are added with outcome extraction
+(ADR 0006); until then they are absent. Talk time counts an utterance without an end time as 0 s. When `failed`, `error` says why.
 
 ## 4. `GET /meetings/{id}/utterances?from_seq=&limit=&q=`
 

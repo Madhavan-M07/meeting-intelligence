@@ -4,13 +4,15 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from app.domain.meeting import Meeting, MeetingPage, MeetingStatus, NewMeeting
+from app.domain.meeting import Meeting, MeetingPage, MeetingStatus, NewMeeting, SpeakerTalkTime
+from app.domain.transcript import Transcript
 
 
 class FakeMeetingRepository:
     def __init__(self) -> None:
         self.meetings: dict[UUID, Meeting] = {}
         self.added: list[NewMeeting] = []
+        self.transcripts: dict[UUID, Transcript] = {}
 
     async def add(self, new: NewMeeting) -> Meeting:
         now = datetime.now(UTC)
@@ -30,6 +32,7 @@ class FakeMeetingRepository:
             updated_at=now,
         )
         self.meetings[meeting.id] = meeting
+        self.transcripts[meeting.id] = new.transcript
         self.added.append(new)
         return meeting
 
@@ -46,6 +49,14 @@ class FakeMeetingRepository:
         ]
         newest_first = sorted(matching, key=lambda m: m.created_at, reverse=True)
         return MeetingPage(items=tuple(newest_first[:limit]), next_cursor=None)
+
+    async def talk_time(self, meeting_id: UUID) -> tuple[SpeakerTalkTime, ...]:
+        totals: dict[str, tuple[float, int]] = {}
+        for u in self.transcripts[meeting_id].utterances:
+            seconds = (u.end_s if u.end_s is not None else u.start_s) - u.start_s
+            spoken, count = totals.get(u.speaker, (0.0, 0))
+            totals[u.speaker] = (spoken + seconds, count + 1)
+        return tuple(SpeakerTalkTime(name, round(s, 1), n) for name, (s, n) in totals.items())
 
     async def set_status(
         self, meeting_id: UUID, status: MeetingStatus, error: str | None = None

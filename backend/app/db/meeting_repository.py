@@ -14,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import MeetingRow, UtteranceRow
 from app.domain.errors import InvalidCursorError
-from app.domain.meeting import Meeting, MeetingPage, MeetingStatus, NewMeeting
+from app.domain.meeting import (
+    Meeting,
+    MeetingPage,
+    MeetingStatus,
+    NewMeeting,
+    SpeakerTalkTime,
+)
 from app.domain.transcript import SourceFormat
 
 _CURSOR_SEPARATOR = "|"
@@ -86,6 +92,23 @@ class SqlMeetingRepository:
         return MeetingPage(
             items=tuple(_to_meeting(r, speakers.get(r.id, ())) for r in page),
             next_cursor=next_cursor,
+        )
+
+    async def talk_time(self, meeting_id: UUID) -> tuple[SpeakerTalkTime, ...]:
+        """Per speaker: total speaking time and number of utterances, in order of first appearance.
+
+        An utterance without an end time (the last line of a .txt file) counts as zero seconds.
+        """
+        duration = func.coalesce(UtteranceRow.end_s, UtteranceRow.start_s) - UtteranceRow.start_s
+        rows = await self._session.execute(
+            select(UtteranceRow.speaker, func.sum(duration), func.count())
+            .where(UtteranceRow.meeting_id == meeting_id)
+            .group_by(UtteranceRow.speaker)
+            .order_by(func.min(UtteranceRow.seq))
+        )
+        return tuple(
+            SpeakerTalkTime(name=speaker, talk_time_s=round(float(total), 1), utterance_count=count)
+            for speaker, total, count in rows
         )
 
     async def set_status(

@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.domain.meeting import Meeting, MeetingPage, MeetingStatus
+from app.domain.meeting import Meeting, MeetingDetail, MeetingPage, MeetingStatus, SpeakerStats
 from app.services.ingestion import UploadedMeeting
 
 
@@ -61,4 +61,51 @@ class MeetingListResponse(BaseModel):
         return cls(
             items=[MeetingListItem.from_meeting(m) for m in page.items],
             next_cursor=page.next_cursor,
+        )
+
+
+class SpeakerStatsResponse(BaseModel):
+    name: str
+    talk_time_s: float
+    talk_time_pct: float
+    utterance_count: int
+
+    @classmethod
+    def from_stats(cls, stats: SpeakerStats) -> "SpeakerStatsResponse":
+        return cls(
+            name=stats.name,
+            talk_time_s=stats.talk_time_s,
+            talk_time_pct=stats.talk_time_pct,
+            utterance_count=stats.utterance_count,
+        )
+
+
+class MeetingDetailResponse(BaseModel):
+    id: UUID
+    title: str
+    meeting_date: date | None
+    source_filename: str
+    status: MeetingStatus
+    error: str | None
+    duration_s: float
+    summary: str | None
+    topics: list[str]
+    speakers: list[SpeakerStatsResponse]
+    created_at: datetime
+
+    @classmethod
+    def from_detail(cls, detail: MeetingDetail) -> "MeetingDetailResponse":
+        meeting = detail.meeting
+        return cls(
+            id=meeting.id,
+            title=meeting.title,
+            meeting_date=meeting.meeting_date,
+            source_filename=meeting.source_filename,
+            status=meeting.status,
+            error=meeting.error,
+            duration_s=meeting.duration_s,
+            summary=meeting.summary,
+            topics=list(meeting.topics),
+            speakers=[SpeakerStatsResponse.from_stats(s) for s in detail.speakers],
+            created_at=meeting.created_at,
         )

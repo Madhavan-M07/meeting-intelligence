@@ -160,3 +160,17 @@ async def test_list_page_filters_by_title_case_insensitively(session: AsyncSessi
     assert [m.title for m in beta.items] == ["Beta launch sync"]
     assert [m.title for m in percent.items] == ["100% done review"]
     assert underscore.items == ()  # "_" is matched literally, not as a wildcard
+
+
+async def test_talk_time_sums_utterance_durations_per_speaker(session: AsyncSession) -> None:
+    repository = SqlMeetingRepository(session)
+    meeting = await repository.add(new_meeting())
+    await session.commit()
+
+    talk = await repository.talk_time(meeting.id)
+
+    # Priya: 00:01-00:09 (8 s) + last line without end time (0 s); Bob: 00:09-00:15 (6 s)
+    assert [(t.name, t.talk_time_s, t.utterance_count) for t in talk] == [
+        ("Priya", 8.0, 2),
+        ("Bob", 6.0, 1),
+    ]

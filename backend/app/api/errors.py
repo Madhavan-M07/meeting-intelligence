@@ -14,6 +14,7 @@ from app.domain.errors import (
     DependencyUnavailableError,
     DomainError,
     InvalidCursorError,
+    MeetingNotFoundError,
     TranscriptFormatError,
     UnsupportedFileTypeError,
     UploadTooLargeError,
@@ -41,6 +42,9 @@ _KINDS: dict[type[DomainError], _ProblemKind] = {
     ),
     UploadTooLargeError: _ProblemKind(
         status.HTTP_413_CONTENT_TOO_LARGE, "upload-too-large", "File is too large"
+    ),
+    MeetingNotFoundError: _ProblemKind(
+        status.HTTP_404_NOT_FOUND, "meeting-not-found", "Meeting not found"
     ),
     InvalidCursorError: _ProblemKind(
         status.HTTP_400_BAD_REQUEST, "invalid-cursor", "Invalid pagination cursor"

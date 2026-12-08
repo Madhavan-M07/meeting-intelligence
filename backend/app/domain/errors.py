@@ -24,6 +24,12 @@ class TranscriptFormatError(DomainError):
         super().__init__(f"Transcript format is invalid: {len(self.errors)} problem(s) found")
 
 
+class MeetingNotFoundError(DomainError):
+    def __init__(self, meeting_id: object) -> None:
+        self.meeting_id = meeting_id
+        super().__init__(f"Meeting {meeting_id} not found")
+
+
 class InvalidCursorError(DomainError):
     """A pagination cursor that was not produced by this API, or was altered."""
 
