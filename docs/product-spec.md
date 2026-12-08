@@ -52,16 +52,27 @@ Every AI-generated sentence that states a fact links to the transcript line it c
 
 ## 3. Screens
 
-Four screens behind a sidebar (collapsible; a drawer on small screens). Light and dark theme.
+Five screens behind a sidebar (collapsible; a drawer on small screens). Light and dark theme.
+Which meeting a chat is about is always on screen: a meeting's chats are scoped to it and say so.
 
-### 3.1 Meetings (home)
-- Upload dropzone (`.txt`, `.vtt`), with optional title and date.
-- Meeting list: title, date, duration, speakers, status badge (`Processing…` / `Ready` / `Failed` + reason),
-  counts of decisions and open action items. Search box (title filter).
+### 3.1 Dashboard (home): one meeting at a time
 - Workspace stats: meetings, ready to ask, time analysed, speakers.
-- Ask box: sends a question to the Ask AI screen (3.3).
+- "Talking about: [meeting ▾]": a searchable picker over all meetings (with their chat counts) and a link to
+  the Meetings page. The choice is in the URL (`?m=<id>`) and remembered; the default is the newest meeting.
+- Upload transcript (opens the dropzone; `?upload=1`): the new meeting becomes the one talked about.
+- Left: AI briefing, live: stored → indexing → summary being written (elapsed time), then summary, key topics,
+  speakers with talk time, the meeting ID (copyable) and a link to the full transcript (3.3). A failed
+  summary can be written again.
+- Right: chat about that meeting only ("Answers come only from …"), with its earlier chats to reopen. It is
+  the same remembered chat as on the meeting's own page. Questions across meetings go to Ask AI (3.4).
 
-### 3.2 Meeting detail
+### 3.2 Meetings
+- Every meeting, newest first, with "Load more" and a title search (`?q=`; the top bar's search opens it).
+- Each row: title, date, duration, speakers, status badge (`Processing…` / `Ready` / `Failed` + reason),
+  a two-line summary preview, the number of saved chats about it, and actions **Chat** (the dashboard,
+  talking about it) and **Transcript** (3.3).
+
+### 3.3 Meeting detail
 
 ```
 ┌─────────────────────────────────────────────┬──────────────────────────────┐
@@ -80,11 +91,11 @@ Four screens behind a sidebar (collapsible; a drawer on small screens). Light an
 - Ask panel scoped to this meeting: streaming answer, citation chips, "not discussed" state, follow-up questions.
 - Clicking a citation chip, decision or action item scrolls the transcript to that line and highlights it.
 
-### 3.3 Ask AI
-- The chat panel of 3.2 across all ready meetings, with suggested questions.
+### 3.4 Ask AI
+- The chat panel of 3.3 across all ready meetings, with suggested questions.
 - Citation chips and "Jump to timestamp" open the cited meeting at that line (`/meetings/{id}?line={seq}`).
 
-### 3.4 Memory
+### 3.5 Memory
 - What the assistant remembers, as four kinds of memory with live numbers: short-term (the current chat's recent
   messages), episodic (saved conversations), semantic (knowledge from meetings), long-term (everything in Postgres).
 - Conversations: search, read with citation chips, continue in Ask AI, or forget (with confirmation).

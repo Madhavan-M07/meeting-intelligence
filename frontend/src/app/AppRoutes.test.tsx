@@ -28,15 +28,19 @@ describe('AppRoutes', () => {
     vi.unstubAllGlobals()
   })
 
-  it('shows the dashboard with stats and the meeting list at /', async () => {
+  it('the dashboard talks about the newest meeting: briefing and a chat scoped to it', async () => {
     renderAt('/')
 
     expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
-    const list = await screen.findByRole('list', { name: '' })
-    expect(within(list).getByRole('link', { name: /Beta launch sync/ })).toHaveAttribute(
-      'href',
-      '/meetings/m1',
-    )
+    expect(
+      await screen.findByRole('button', { name: 'Change meeting (now: Beta launch sync)' }),
+    ).toBeVisible()
+    const briefing = screen.getByRole('region', { name: 'Meeting briefing' })
+    expect(
+      await within(briefing).findByRole('link', { name: /Open full transcript/ }),
+    ).toHaveAttribute('href', '/meetings/m1')
+    const chat = screen.getByRole('region', { name: 'Chat about this meeting' })
+    expect(within(chat).getByText(/Answers come only from “Beta launch sync”/)).toBeVisible()
     expect(screen.queryByRole('link', { name: 'Back to meetings' })).not.toBeInTheDocument()
   })
 
@@ -46,12 +50,13 @@ describe('AppRoutes', () => {
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
   })
 
-  it('searching meetings puts the query in the URL and the list title', async () => {
+  it('searching meetings opens the Meetings page with the query', async () => {
     renderAt('/ask')
 
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search meetings' }), 'beta{Enter}')
 
     expect(await screen.findByRole('heading', { name: 'Meetings matching “beta”' })).toBeVisible()
+    expect(screen.getByRole('searchbox', { name: 'Find meetings by title' })).toHaveValue('beta')
   })
 
   it('collapses the sidebar and remembers it', async () => {
@@ -82,7 +87,10 @@ describe('AppRoutes', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Beta launch sync' }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Back to meetings' })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('link', { name: 'Back to meetings' })).toHaveAttribute(
+      'href',
+      '/meetings',
+    )
     expect(await screen.findByText(sampleLines[1]?.text ?? '')).toBeInTheDocument()
   })
 

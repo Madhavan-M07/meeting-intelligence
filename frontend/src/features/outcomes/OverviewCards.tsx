@@ -21,9 +21,15 @@ export function OverviewCards({ meeting, onAsk, canAsk }: OverviewCardsProps) {
       <Card title="Summary" icon="summary">
         {meeting.summary ? (
           <p className="overview__summary">{meeting.summary}</p>
+        ) : meeting.status !== 'failed' && meeting.summary_status === 'pending' ? (
+          <p className="muted">
+            {meeting.status === 'processing'
+              ? 'Written by AI right after indexing.'
+              : 'The AI is writing the summary; it appears here when done.'}
+          </p>
         ) : (
           <AskInstead
-            text="No stored summary yet."
+            text="No summary yet. Ask for one now, or write it again from the dashboard."
             question={OUTCOME_QUESTIONS.summary}
             onAsk={onAsk}
             canAsk={canAsk}

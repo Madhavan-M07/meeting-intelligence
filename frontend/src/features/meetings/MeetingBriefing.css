@@ -1,0 +1,226 @@
+/* The AI briefing on the dashboard: live progress, then summary, topics and speakers. */
+.briefing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.briefing__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.briefing__badge {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.briefing__title {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.briefing__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  animation: rise-in 0.25s var(--ease);
+}
+
+.briefing__meeting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.briefing__meta {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.briefing__id {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.briefing__id:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.briefing__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.briefing__label {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.briefing__summary {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.briefing__topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.briefing__topics li {
+  padding: 3px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  font-size: 0.85rem;
+}
+
+.briefing__speakers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 0.85rem;
+}
+
+.briefing__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.briefing__actions .button {
+  text-decoration: none;
+}
+
+/* Progress checklist */
+.steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+}
+
+/* The line joining one step to the next */
+.step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 24px;
+  bottom: 2px;
+  left: 10px;
+  width: 2px;
+  background: var(--border);
+}
+
+.step--done:not(:last-child)::before {
+  background: var(--ok);
+}
+
+.step__marker {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-raised);
+}
+
+.step--done .step__marker {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--bg);
+}
+
+.step--failed .step__marker {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.step--active .step__marker {
+  border-color: var(--border);
+  border-top-color: var(--text);
+  animation: step-spin 0.9s linear infinite;
+}
+
+.step__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.step__title {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.step--waiting .step__title {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.step__detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: 0.82rem;
+}
+
+@keyframes step-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step--active .step__marker,
+  .briefing__body {
+    animation: none;
+  }
+}

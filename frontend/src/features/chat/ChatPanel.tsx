@@ -1,9 +1,17 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Link } from 'react-router'
 
 import type { Citation } from '../../api/client'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
+import { Skeleton } from '../../components/States'
 import { ChatTurnView } from './ChatTurnView'
 import type { Chat } from './useChat'
 import './ChatPanel.css'
@@ -21,6 +29,10 @@ type ChatPanelProps = {
   disabledReason?: string
   /** Show which meeting each quote is from (when asking across meetings). */
   showMeetingTitles?: boolean
+  /** What the answers are drawn from, e.g. "Answers come only from Q1 planning." */
+  scopeNote?: string
+  /** More header controls, e.g. the earlier chats about this meeting. */
+  headerExtra?: ReactNode
   className?: string
 }
 
@@ -33,6 +45,8 @@ export function ChatPanel({
   onCitation,
   disabledReason,
   showMeetingTitles = false,
+  scopeNote,
+  headerExtra,
   className,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
@@ -66,6 +80,7 @@ export function ChatPanel({
           {title}
         </h2>
         <div className="chat__header-actions">
+          {headerExtra}
           {chat.conversationId && (
             <Link
               to={`/memory?c=${chat.conversationId}`}
@@ -83,9 +98,17 @@ export function ChatPanel({
           )}
         </div>
       </header>
+      {scopeNote && (
+        <p className="chat__scope">
+          <Icon name="file" size={14} />
+          {scopeNote}
+        </p>
+      )}
 
       <div ref={scrollRef} className="chat__scroll" aria-live="polite">
-        {chat.turns.length === 0 ? (
+        {chat.restoring ? (
+          <Skeleton lines={4} />
+        ) : chat.turns.length === 0 ? (
           <div className="chat__intro">
             <p className="muted">
               Answers come only from the transcripts, and every claim links to the line it came
@@ -122,6 +145,11 @@ export function ChatPanel({
 
       <form className="chat__form" onSubmit={send}>
         {disabledReason && <p className="chat__disabled muted">{disabledReason}</p>}
+        {chat.busy && !disabledReason && (
+          <p className="chat__disabled muted">
+            You can switch pages: the answer keeps going and is saved when it finishes.
+          </p>
+        )}
         <div className="chat__input">
           <label htmlFor="chat-question" className="visually-hidden">
             Your question

@@ -16,6 +16,7 @@ type Schemas = components['schemas']
 
 export type HealthResponse = Schemas['HealthResponse']
 export type MeetingStatus = Schemas['MeetingStatus']
+export type SummaryStatus = Schemas['SummaryStatus']
 export type MeetingListItem = Schemas['MeetingListItem']
 export type MeetingListResponse = Schemas['MeetingListResponse']
 export type MeetingDetail = Schemas['MeetingDetailResponse']
@@ -142,6 +143,11 @@ export function getMeeting(meetingId: string, signal?: AbortSignal): Promise<Mee
   return sendJson(`${API}/meetings/${encodeURIComponent(meetingId)}`, { signal })
 }
 
+/** (Re)write the summary in the background; returns the meeting with `summary_status: pending`. */
+export function writeSummary(meetingId: string): Promise<MeetingDetail> {
+  return sendJson(`${API}/meetings/${encodeURIComponent(meetingId)}/summary`, { method: 'POST' })
+}
+
 export type ListUtterancesInput = { fromSeq?: number; limit?: number; q?: string }
 
 export function listUtterances(
@@ -157,7 +163,13 @@ export function listUtterances(
 
 // ── Memory: saved conversations (docs/api.md, section 6) ─────────────────────────────
 
-export type ListConversationsInput = { q?: string; cursor?: string | null; limit?: number }
+export type ListConversationsInput = {
+  q?: string
+  cursor?: string | null
+  limit?: number
+  /** Only chats about this meeting. */
+  meeting_id?: string
+}
 
 export function listConversations(
   input: ListConversationsInput = {},

@@ -18,6 +18,46 @@
   gap: var(--space-1);
 }
 
+/* A header with an action on the right (e.g. "Upload transcript"). */
+.page__header--row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.page__header--row .button {
+  text-decoration: none;
+}
+
+.meetings-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 520px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.meetings-search input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.meetings-search:focus-within {
+  border-color: var(--border-strong);
+}
+
 .page__header p {
   margin: 0;
 }
@@ -26,41 +66,44 @@
   font-size: 1.6rem;
 }
 
-/* Dashboard: upload + ask on the left, the meeting list on the right. */
+/* Dashboard: "Talking about" bar, then the meeting's briefing (left) and a chat about it (right). */
+.dashboard-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.dashboard-upload,
+.dashboard-start {
+  display: grid;
+  grid-template-columns: minmax(0, 560px);
+  gap: var(--space-4);
+}
+
+.dashboard-start {
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr);
+  align-items: center;
+}
+
 .dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(300px, 1fr) minmax(0, 1.8fr);
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 1.25fr);
   gap: var(--space-4);
   align-items: start;
 }
 
-.dashboard-grid__side {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.ask-across {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.ask-across input {
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-small);
-  background: var(--surface-raised);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.9rem;
-}
-
-.ask-across input:focus {
-  border-color: var(--border-strong);
-  outline: none;
+.dashboard-grid__chat {
+  position: sticky;
+  top: calc(var(--header-height) + var(--space-4));
+  height: calc(100vh - var(--header-height) - 2 * var(--space-4));
+  min-height: 480px;
+  max-height: 760px;
 }
 
 /* Ask AI: the chat fills the window below the title. */
@@ -95,6 +138,15 @@
   .dashboard-grid,
   .meeting-grid {
     grid-template-columns: 1fr;
+  }
+
+  .dashboard-start {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-grid__chat {
+    position: static;
+    height: 600px;
   }
 
   .meeting-grid__chat {

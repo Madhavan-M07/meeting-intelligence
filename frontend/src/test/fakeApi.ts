@@ -33,6 +33,9 @@ export const sampleListItem: MeetingListItem = {
   error: null,
   duration_s: 1800,
   speakers: ['Priya', 'Bob'],
+  summary: 'The team agreed to ship the beta on Friday if QA signs off.',
+  summary_status: 'ready',
+  conversation_count: 1,
   created_at: '2026-12-08T10:00:00Z',
 }
 
@@ -44,8 +47,9 @@ export const sampleMeeting: MeetingDetail = {
   status: 'ready',
   error: null,
   duration_s: 1800,
-  summary: null,
-  topics: [],
+  summary: 'The team agreed to ship the beta on Friday if QA signs off.',
+  summary_status: 'ready',
+  topics: ['Beta launch date', 'QA capacity'],
   speakers: [
     { name: 'Priya', talk_time_s: 1000, talk_time_pct: 55.6, utterance_count: 10 },
     { name: 'Bob', talk_time_s: 800, talk_time_pct: 44.4, utterance_count: 8 },
@@ -66,5 +70,6 @@ export function defaultRoutes(): Record<string, Handler> {
       Response.json({ items: sampleLines, next_cursor: null }),
     '/api/v1/meetings/m1': () => Response.json(sampleMeeting),
     '/api/v1/meetings': () => Response.json({ items: [sampleListItem], next_cursor: null }),
+    '/api/v1/conversations': () => Response.json({ items: [], next_cursor: null }),
   }
 }

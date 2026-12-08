@@ -18,15 +18,18 @@ const SUGGESTIONS = [
 
 /**
  * Ask across every ready meeting; citations open the meeting at the cited line.
- * `?q=...` sends a question right away; `?c=...` continues a saved conversation (from Memory).
+ * `?q=...` sends a question right away. `?c=<conversation id>` is the open conversation: it is
+ * set once the first answer is saved, so refresh, bookmarks and back/forward reopen that chat.
  */
 export function AskPage() {
-  const chat = useChat()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
+  // Reopen the last conversation on return, unless the URL brings a new question or a saved one.
+  const chat = useChat({ rememberAs: 'ask', restore: !params.has('q') && !params.has('c') })
   const stats = useMeetingStats()
   const asked = useRef(false)
-  const resumed = useRef<string | null>(null)
+  /** The conversation id from the URL that the chat already shows (or is loading). */
+  const shown = useRef<string | null>(null)
 
   // A question handed over from the dashboard (`/ask?q=...`) is sent once, then removed from the URL.
   const initial = params.get('q')
@@ -38,15 +41,31 @@ export function AskPage() {
     setParams({}, { replace: true })
   }, [initial, ask, setParams])
 
-  // A saved conversation opened from Memory is shown once loaded, then can be continued.
+  // URL -> chat: a conversation in the URL (from Memory, a bookmark, back/forward) is shown once loaded.
   const continueId = params.get('c')
   const saved = useConversation(continueId)
   const { resume } = chat
   useEffect(() => {
-    if (!saved.data || resumed.current === saved.data.id) return
-    resumed.current = saved.data.id
+    if (!saved.data || shown.current === saved.data.id) return
+    shown.current = saved.data.id
     resume(saved.data)
   }, [saved.data, resume])
+
+  // Chat -> URL: once the chat has an id (first answer saved, or reopened), put it in the URL.
+  // Not while the URL points at another conversation that is still loading.
+  const { conversationId } = chat
+  useEffect(() => {
+    if (!conversationId || conversationId === continueId) return
+    if (continueId !== null && shown.current !== continueId) return
+    shown.current = conversationId
+    setParams({ c: conversationId }, { replace: true })
+  }, [conversationId, continueId, setParams])
+
+  /** A new chat is a new history entry, so Back returns to the previous conversation. */
+  const startNewChat = () => {
+    chat.reset()
+    if (continueId) navigate('/ask')
+  }
 
   function openCitation(citation: Citation) {
     navigate(`/meetings/${citation.meeting_id}?line=${citation.seq}`)
@@ -64,7 +83,7 @@ export function AskPage() {
       </header>
       {saved.isError && <ErrorState error={saved.error} onRetry={() => void saved.refetch()} />}
       <ChatPanel
-        chat={chat}
+        chat={{ ...chat, reset: startNewChat }}
         className="ask-page__chat"
         title="Ask about your meetings"
         placeholder="Ask anything about your meetings…"

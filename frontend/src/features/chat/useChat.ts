@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   ApiError,
@@ -9,7 +9,8 @@ import {
   type ConversationDetail,
   type Route,
 } from '../../api/client'
-import { conversationKeys } from './conversationQueries'
+import { conversationKeys, useConversation } from './conversationQueries'
+import { rememberConversation, rememberedConversation } from './rememberedChat'
 
 export type TurnStatus = 'streaming' | 'done' | 'error' | 'stopped'
 
@@ -31,12 +32,20 @@ export type ChatTurn = {
   error: unknown
 }
 
+export type ChatOptions = {
+  /** A new conversation is limited to these meetings (all meetings when missing). */
+  meetingIds?: string[]
+  /** Remember the open conversation under this name (per browser tab) and reopen it on return. */
+  rememberAs?: string
+  /** false = don't reopen the remembered conversation, e.g. when the URL asks for another one. */
+  restore?: boolean
+}
+
 /**
  * One conversation. The server remembers it (episodic memory) and gives the model its recent
  * messages (short-term memory); the browser only keeps the `conversation_id` to continue it.
- * A new conversation is limited to `meetingIds` (all meetings when missing).
  */
-export function useChat(meetingIds?: string[]) {
+export function useChat({ meetingIds, rememberAs, restore = true }: ChatOptions = {}) {
   const queryClient = useQueryClient()
   const [turns, setTurnsState] = useState<ChatTurn[]>([])
   const [conversationId, setConversationIdState] = useState<string | null>(null)
@@ -46,6 +55,13 @@ export function useChat(meetingIds?: string[]) {
   const nextId = useRef(1)
   const scope = meetingIds?.join(',')
 
+  // Read once, when the page opens.
+  const [restoreId] = useState(() =>
+    rememberAs && restore ? rememberedConversation(rememberAs) : null,
+  )
+  const remembered = useConversation(restoreId)
+  const restored = useRef(false)
+
   const setTurns = useCallback((change: (turns: ChatTurn[]) => ChatTurn[]) => {
     setTurnsState((previous) => {
       const next = change(previous)
@@ -54,10 +70,14 @@ export function useChat(meetingIds?: string[]) {
     })
   }, [])
 
-  const setConversationId = useCallback((id: string | null) => {
-    conversationRef.current = id
-    setConversationIdState(id)
-  }, [])
+  const setConversationId = useCallback(
+    (id: string | null) => {
+      conversationRef.current = id
+      setConversationIdState(id)
+      if (rememberAs) rememberConversation(rememberAs, id)
+    },
+    [rememberAs],
+  )
 
   const ask = useCallback(
     async (rawQuestion: string) => {
@@ -147,8 +167,29 @@ export function useChat(meetingIds?: string[]) {
     [setTurns, setConversationId],
   )
 
+  // Reopen the remembered conversation once the server's current copy has loaded, unless a
+  // question was asked meanwhile. A deleted one (404) is forgotten.
+  const { data: rememberedDetail, isFetching, error: rememberedError } = remembered
+  useEffect(() => {
+    if (!restoreId || !rememberAs || restored.current) return
+    if (rememberedError) {
+      restored.current = true
+      const gone = rememberedError instanceof ApiError && rememberedError.problem.status === 404
+      if (gone) rememberConversation(rememberAs, null)
+      return
+    }
+    if (!rememberedDetail || isFetching) return
+    restored.current = true
+    if (turnsRef.current.length === 0) resume(rememberedDetail)
+  }, [restoreId, rememberAs, rememberedDetail, isFetching, rememberedError, resume])
+
+  const restoring =
+    restoreId !== null &&
+    turns.length === 0 &&
+    !rememberedError &&
+    (!rememberedDetail || isFetching)
   const busy = turns.at(-1)?.status === 'streaming'
-  return { turns, busy, conversationId, ask, stop, retry, reset, resume }
+  return { turns, busy, restoring, conversationId, ask, stop, retry, reset, resume }
 }
 
 export type Chat = ReturnType<typeof useChat>

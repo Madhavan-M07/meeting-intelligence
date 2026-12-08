@@ -23,6 +23,7 @@ const RECENT_MEETINGS = 5
 
 const NAV: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Dashboard', icon: 'dashboard' },
+  { to: '/meetings', label: 'Meetings', icon: 'meetings' },
   { to: '/ask', label: 'Ask AI', icon: 'chat' },
   { to: '/memory', label: 'Memory', icon: 'memory' },
 ]
@@ -95,7 +96,8 @@ export function AppShell() {
             <NavLink
               key={item.to}
               to={item.to}
-              end
+              // Meetings stays highlighted on a meeting's own page.
+              end={item.to !== '/meetings'}
               className="sidebar__link"
               title={collapsed ? item.label : undefined}
             >
@@ -163,10 +165,14 @@ function RecentMeetings() {
       <ul>
         {recent.data.map((meeting) => (
           <li key={meeting.id}>
-            <NavLink to={`/meetings/${meeting.id}`} className="sidebar__meeting">
+            <Link
+              to={`/?m=${meeting.id}`}
+              className="sidebar__meeting"
+              title={`Chat about ${meeting.title} on the dashboard`}
+            >
               <span className="sidebar__meeting-title">{meeting.title}</span>
               {meeting.status !== 'ready' && <StatusBadge status={meeting.status} />}
-            </NavLink>
+            </Link>
           </li>
         ))}
       </ul>
@@ -180,14 +186,14 @@ function BackLink() {
     return <span className="topbar__spacer" />
   }
   return (
-    <Link to="/" className="topbar__back">
+    <Link to="/meetings" className="topbar__back">
       <Icon name="back" />
       <span>Back to meetings</span>
     </Link>
   )
 }
 
-/** Searches meeting titles. The query lives in the URL (`/?q=...`), so it survives reloads. */
+/** Searches meeting titles on the Meetings page (`/meetings?q=...`), so it survives reloads. */
 function MeetingSearch() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -196,7 +202,7 @@ function MeetingSearch() {
   function submit(event: FormEvent) {
     event.preventDefault()
     const trimmed = query.trim()
-    navigate(trimmed ? `/?q=${encodeURIComponent(trimmed)}` : '/')
+    navigate(trimmed ? `/meetings?q=${encodeURIComponent(trimmed)}` : '/meetings')
   }
 
   return (

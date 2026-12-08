@@ -84,6 +84,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/meetings/{meeting_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write Summary
+         * @description (Re)write the meeting's summary in the background, e.g. after it failed.
+         *
+         *     Returns the meeting with `summary_status: pending`; poll `GET /api/v1/meetings/{id}`.
+         *     If a summary is already being written, nothing new is started.
+         */
+        post: operations["write_summary_api_v1_meetings__meeting_id__summary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/meetings/{meeting_id}/utterances": {
         parameters: {
             query?: never;
@@ -307,6 +330,7 @@ export interface components {
             duration_s: number;
             /** Summary */
             summary: string | null;
+            summary_status: components["schemas"]["SummaryStatus"];
             /** Topics */
             topics: string[];
             /** Speakers */
@@ -335,6 +359,11 @@ export interface components {
             duration_s: number;
             /** Speakers */
             speakers: string[];
+            /** Summary */
+            summary: string | null;
+            summary_status: components["schemas"]["SummaryStatus"];
+            /** Conversation Count */
+            conversation_count: number;
             /**
              * Created At
              * Format: date-time
@@ -396,6 +425,12 @@ export interface components {
             /** Utterance Count */
             utterance_count: number;
         };
+        /**
+         * SummaryStatus
+         * @description The summary is written after the meeting is `ready`, so asking never waits for it.
+         * @enum {string}
+         */
+        SummaryStatus: "pending" | "ready" | "failed";
         /** UploadResponse */
         UploadResponse: {
             /**
@@ -639,6 +674,55 @@ export interface operations {
             };
         };
     };
+    write_summary_api_v1_meetings__meeting_id__summary_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingDetailResponse"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Meeting is not ready */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_utterances_api_v1_meetings__meeting_id__utterances_get: {
         parameters: {
             query?: {
@@ -735,6 +819,8 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Title contains */
                 q?: string | null;
+                /** @description Only chats about this meeting (in their scope) */
+                meeting_id?: string | null;
             };
             header?: never;
             path?: never;

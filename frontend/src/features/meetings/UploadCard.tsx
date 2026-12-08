@@ -14,8 +14,11 @@ import './UploadCard.css'
 /** How many line errors to list before "and N more". */
 const SHOWN_LINE_ERRORS = 8
 
-/** Drop or pick a .txt/.vtt transcript, optionally give it a title and date, and upload it. */
-export function UploadCard() {
+/**
+ * Drop or pick a .txt/.vtt transcript, optionally give it a title and date, and upload it.
+ * `onUploaded` gets the new meeting's id, e.g. to follow its progress.
+ */
+export function UploadCard({ onUploaded }: { onUploaded?: (meetingId: string) => void }) {
   const inputId = useId()
   const formRef = useRef<HTMLFormElement>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -49,6 +52,7 @@ export function UploadCard() {
       {
         onSuccess: (response) => {
           setUploaded(response)
+          onUploaded?.(response.id)
           setFile(null)
           setTitle('')
           setMeetingDate('')
@@ -179,7 +183,7 @@ function UploadSuccess({ meeting }: { meeting: UploadResponse }) {
         <strong>{meeting.title}</strong> uploaded
         <div className="muted">
           {plural(meeting.utterance_count, 'line')} · {plural(meeting.speakers.length, 'speaker')} ·{' '}
-          {formatDuration(meeting.duration_s)}. Indexing now; you can read it already.
+          {formatDuration(meeting.duration_s)}. Analysing now: follow it in the briefing.
         </div>
       </div>
       <Link to={`/meetings/${meeting.id}`} className="upload__open">

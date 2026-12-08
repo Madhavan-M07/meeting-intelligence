@@ -12,11 +12,14 @@ import {
   getMeeting,
   listMeetings,
   uploadMeeting,
+  writeSummary,
+  type MeetingDetail,
   type MeetingListItem,
   type UploadInput,
 } from '../../api/client'
 
-/** docs/api.md, section 1: the UI polls every 2 s while a meeting is processing. */
+/** docs/api.md, section 1: the UI polls every 2 s while a meeting is processing (or its summary
+ * is being written). */
 export const PROCESSING_POLL_MS = 2_000
 const PAGE_SIZE = 20
 /** The dashboard stats read one page of this size (the API maximum). */
@@ -30,8 +33,18 @@ const meetingKeys = {
   detail: (id: string) => ['meetings', 'detail', id] as const,
 }
 
+type Progress = Pick<MeetingListItem, 'status' | 'summary_status'>
+
+/** Still changing on the server: indexing, or the summary being written after it. */
+export function inProgress(meeting: Progress): boolean {
+  return (
+    meeting.status === 'processing' ||
+    (meeting.status === 'ready' && meeting.summary_status === 'pending')
+  )
+}
+
 function anyProcessing(items: MeetingListItem[]): boolean {
-  return items.some((meeting) => meeting.status === 'processing')
+  return items.some(inProgress)
 }
 
 /** Newest first, filtered by title, loaded page by page; polls while any meeting is processing. */
@@ -114,13 +127,26 @@ export function usePeople() {
   return useQuery({ ...overviewQuery, select: (page) => people(page.items) })
 }
 
-/** One meeting; polls until it is `ready` or `failed`. */
+/** One meeting; polls while it is processing or its summary is being written. */
 export function useMeeting(meetingId: string) {
   return useQuery({
     queryKey: meetingKeys.detail(meetingId),
     queryFn: ({ signal }) => getMeeting(meetingId, signal),
     refetchInterval: (result) =>
-      result.state.data?.status === 'processing' ? PROCESSING_POLL_MS : false,
+      result.state.data && inProgress(result.state.data) ? PROCESSING_POLL_MS : false,
+  })
+}
+
+/** Ask the server to write the summary again (after it failed). */
+export function useWriteSummary(meetingId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => writeSummary(meetingId),
+    onSuccess: (meeting: MeetingDetail) => {
+      // Shows "pending" at once; polling then follows the meeting until the summary is written.
+      queryClient.setQueryData(meetingKeys.detail(meetingId), meeting)
+      return queryClient.invalidateQueries({ queryKey: meetingKeys.all })
+    },
   })
 }
 

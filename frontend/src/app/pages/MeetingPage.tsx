@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError, type Citation } from '../../api/client'
 import { EmptyState, ErrorState, Skeleton } from '../../components/States'
 import { ChatPanel } from '../../features/chat/ChatPanel'
+import { EarlierChats } from '../../features/chat/EarlierChats'
 import { useChat } from '../../features/chat/useChat'
 import { MeetingHeader } from '../../features/meetings/MeetingHeader'
 import { useMeeting } from '../../features/meetings/queries'
@@ -13,14 +14,14 @@ import './pages.css'
 
 export function MeetingPage() {
   const { meetingId = '' } = useParams()
-  // A new meeting gets a fresh view (and a fresh chat).
+  // Each meeting gets its own view, and its own remembered chat.
   return <MeetingView key={meetingId} meetingId={meetingId} />
 }
 
 /** One meeting: header, overview cards, transcript, and an Ask panel scoped to it. */
 function MeetingView({ meetingId }: { meetingId: string }) {
   const meeting = useMeeting(meetingId)
-  const chat = useChat([meetingId])
+  const chat = useChat({ meetingIds: [meetingId], rememberAs: `meeting:${meetingId}` })
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const line = params.get('line')
@@ -71,6 +72,8 @@ function MeetingView({ meetingId }: { meetingId: string }) {
           chat={chat}
           className="meeting-grid__chat"
           title="Ask about this meeting"
+          scopeNote={`Answers come only from “${data.title}”.`}
+          headerExtra={<EarlierChats meetingId={meetingId} chat={chat} />}
           placeholder="Ask a question about this meeting…"
           suggestions={[
             OUTCOME_QUESTIONS.decisions,
