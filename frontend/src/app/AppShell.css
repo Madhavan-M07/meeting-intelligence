@@ -1,0 +1,345 @@
+/*
+ * The sidebar is fixed; the main column is pushed right by its width. Collapsing animates the
+ * width (and the main column's margin) together, so it moves as one smooth slide.
+ */
+.shell {
+  --current-sidebar: var(--sidebar-width);
+  min-height: 100vh;
+}
+
+.shell--collapsed {
+  --current-sidebar: var(--sidebar-collapsed-width);
+}
+
+/* ── Sidebar ─────────────────────────────────────────── */
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: var(--current-sidebar);
+  padding: var(--space-3);
+  overflow: hidden;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  transition:
+    width 0.28s var(--ease),
+    transform 0.28s var(--ease);
+}
+
+.sidebar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sidebar__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 40px;
+  padding: 0 4px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sidebar__logo {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-small);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Labels fade out as the sidebar narrows, instead of wrapping. */
+.sidebar__label {
+  overflow: hidden;
+  white-space: nowrap;
+  transition: opacity 0.2s var(--ease);
+}
+
+.shell--collapsed .sidebar__label,
+.shell--collapsed .sidebar__recent,
+.shell--collapsed .sidebar__status {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sidebar__close {
+  display: none;
+}
+
+.sidebar__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar__link,
+.sidebar__collapse {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+
+.sidebar__link svg,
+.sidebar__collapse svg {
+  flex-shrink: 0;
+}
+
+.sidebar__link:hover,
+.sidebar__collapse:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sidebar__link.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.sidebar__recent {
+  min-height: 0;
+  overflow-y: auto;
+  transition: opacity 0.2s var(--ease);
+}
+
+.sidebar__section {
+  margin: 0 0 var(--space-1);
+  padding: 0 11px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sidebar__recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sidebar__meeting {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 11px;
+  border-radius: var(--radius-small);
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  text-decoration: none;
+}
+
+.sidebar__meeting:hover,
+.sidebar__meeting.active {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sidebar__meeting-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar__meeting .badge {
+  padding: 0 6px;
+  font-size: 0.7rem;
+}
+
+.sidebar__footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: auto;
+}
+
+.sidebar__status {
+  padding: var(--space-2) 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  white-space: nowrap;
+  transition: opacity 0.2s var(--ease);
+}
+
+/* ── Main column ─────────────────────────────────────── */
+.shell__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100vh;
+  margin-left: var(--current-sidebar);
+  transition: margin-left 0.28s var(--ease);
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--header-height);
+  padding: 0 var(--space-6);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar__menu {
+  display: none;
+}
+
+.topbar__spacer {
+  flex: 1;
+}
+
+.topbar__back {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-muted);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.topbar__back:hover {
+  color: var(--text);
+}
+
+.topbar__search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(360px, 40vw);
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.topbar__search:focus-within {
+  border-color: var(--border-strong);
+}
+
+.topbar__search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.shell__content {
+  flex: 1;
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: var(--space-6);
+}
+
+.shell__scrim {
+  display: none;
+}
+
+/* ── Mobile: the sidebar becomes a drawer that slides in over the page ── */
+@media (max-width: 860px) {
+  .shell,
+  .shell--collapsed {
+    --current-sidebar: var(--sidebar-width);
+  }
+
+  .shell--collapsed .sidebar__label,
+  .shell--collapsed .sidebar__recent,
+  .shell--collapsed .sidebar__status {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .sidebar {
+    transform: translateX(-100%);
+    box-shadow: var(--shadow);
+  }
+
+  .shell--drawer-open .sidebar {
+    transform: none;
+  }
+
+  .sidebar__close,
+  .topbar__menu {
+    display: inline-flex;
+  }
+
+  .sidebar__collapse {
+    display: none;
+  }
+
+  .shell__scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    display: block;
+    background: rgb(0 0 0 / 0.4);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.28s var(--ease);
+  }
+
+  .shell--drawer-open .shell__scrim {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .shell__main {
+    margin-left: 0;
+  }
+
+  .topbar {
+    padding: 0 var(--space-3);
+  }
+
+  .topbar__back span {
+    display: none;
+  }
+
+  .topbar__search {
+    flex: 1;
+    width: auto;
+  }
+
+  .shell__content {
+    padding: var(--space-4);
+  }
+}
