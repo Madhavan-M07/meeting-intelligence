@@ -5,6 +5,7 @@ Methods don't commit: the caller owns the transaction (see `get_session` in app/
 
 import base64
 import binascii
+from collections.abc import Sequence
 from datetime import datetime
 from typing import cast
 from uuid import UUID
@@ -21,7 +22,7 @@ from app.domain.meeting import (
     NewMeeting,
     SpeakerTalkTime,
 )
-from app.domain.transcript import SourceFormat
+from app.domain.transcript import SourceFormat, Utterance, UtterancePage
 
 _CURSOR_SEPARATOR = "|"
 
@@ -94,6 +95,64 @@ class SqlMeetingRepository:
             next_cursor=next_cursor,
         )
 
+    async def utterances(
+        self, meeting_id: UUID, from_seq: int, limit: int, text_query: str | None = None
+    ) -> UtterancePage:
+        """Lines with seq >= from_seq, in order. `text_query` keeps lines containing it."""
+        query = (
+            select(UtteranceRow)
+            .where(UtteranceRow.meeting_id == meeting_id, UtteranceRow.seq >= from_seq)
+            .order_by(UtteranceRow.seq)
+            .limit(limit + 1)
+        )
+        if text_query:
+            query = query.where(
+                UtteranceRow.text.ilike(f"%{_escape_like(text_query)}%", escape="\\")
+            )
+        rows = (await self._session.scalars(query)).all()
+
+        page, has_more = rows[:limit], len(rows) > limit
+        return UtterancePage(
+            items=tuple(_to_utterance(r) for r in page),
+            next_from_seq=page[-1].seq + 1 if has_more else None,
+        )
+
+    async def all_utterances(self, meeting_id: UUID) -> tuple[Utterance, ...]:
+        """Every line of the meeting, in order (for chunking)."""
+        rows = await self._session.scalars(
+            select(UtteranceRow)
+            .where(UtteranceRow.meeting_id == meeting_id)
+            .order_by(UtteranceRow.seq)
+        )
+        return tuple(_to_utterance(r) for r in rows)
+
+    async def utterances_between(
+        self, meeting_id: UUID, first_seq: int, last_seq: int
+    ) -> tuple[Utterance, ...]:
+        """Lines first_seq..last_seq (inclusive), in order: the lines of one chunk."""
+        rows = await self._session.scalars(
+            select(UtteranceRow)
+            .where(
+                UtteranceRow.meeting_id == meeting_id,
+                UtteranceRow.seq.between(first_seq, last_seq),
+            )
+            .order_by(UtteranceRow.seq)
+        )
+        return tuple(_to_utterance(r) for r in rows)
+
+    async def speaker_names(self, meeting_ids: Sequence[UUID] = ()) -> tuple[str, ...]:
+        """Distinct speakers of the `ready` meetings (all of them, or only `meeting_ids`), A-Z."""
+        query = (
+            select(UtteranceRow.speaker)
+            .join(MeetingRow, MeetingRow.id == UtteranceRow.meeting_id)
+            .where(MeetingRow.status == MeetingStatus.READY.value)
+            .distinct()
+            .order_by(UtteranceRow.speaker)
+        )
+        if meeting_ids:
+            query = query.where(UtteranceRow.meeting_id.in_(meeting_ids))
+        return tuple(await self._session.scalars(query))
+
     async def talk_time(self, meeting_id: UUID) -> tuple[SpeakerTalkTime, ...]:
         """Per speaker: total speaking time and number of utterances, in order of first appearance.
 
@@ -135,6 +194,12 @@ class SqlMeetingRepository:
         for meeting_id, speaker in rows:
             speakers.setdefault(meeting_id, []).append(speaker)
         return {meeting_id: tuple(names) for meeting_id, names in speakers.items()}
+
+
+def _to_utterance(row: UtteranceRow) -> Utterance:
+    return Utterance(
+        seq=row.seq, speaker=row.speaker, start_s=row.start_s, end_s=row.end_s, text=row.text
+    )
 
 
 def _to_meeting(row: MeetingRow, speakers: tuple[str, ...]) -> Meeting:

@@ -1,17 +1,22 @@
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_meeting_repository
+from app.api.deps import get_meeting_processor, get_meeting_repository
 from app.config import Settings
 from app.main import create_app
-from tests.fakes import FakeMeetingRepository
+from tests.fakes import FakeEmbedder, FakeMeetingRepository, FakeProcessor
 
 VALID = b"[00:00:01] Priya: Let's ship on Friday.\n[00:00:09] Bob: QA needs two more days.\n"
 URL = "/api/v1/meetings"
 
 
-def client_with(repository: FakeMeetingRepository, max_upload_bytes: int = 1024) -> TestClient:
-    app = create_app(Settings(app_env="test", max_upload_bytes=max_upload_bytes))
+def client_with(
+    repository: FakeMeetingRepository,
+    max_upload_bytes: int = 1024,
+    processor: FakeProcessor | None = None,
+) -> TestClient:
+    app = create_app(Settings(app_env="test", max_upload_bytes=max_upload_bytes), FakeEmbedder())
     app.dependency_overrides[get_meeting_repository] = lambda: repository
+    app.dependency_overrides[get_meeting_processor] = lambda: processor or FakeProcessor()
     return TestClient(app)
 
 
@@ -33,6 +38,24 @@ def test_upload_returns_202_with_meeting_summary_and_location() -> None:
     assert body["duration_s"] == 9.0
     assert response.headers["location"] == f"{URL}/{body['id']}"
     assert len(repository.added) == 1
+
+
+def test_upload_schedules_background_processing() -> None:
+    processor = FakeProcessor()
+    client = client_with(FakeMeetingRepository(), processor=processor)
+
+    body = client.post(URL, files={"file": ("a.txt", VALID, "text/plain")}).json()
+
+    assert [str(i) for i in processor.processed] == [body["id"]]
+
+
+def test_rejected_upload_schedules_nothing() -> None:
+    processor = FakeProcessor()
+    client = client_with(FakeMeetingRepository(), processor=processor)
+
+    client.post(URL, files={"file": ("a.pdf", VALID, "application/pdf")})
+
+    assert processor.processed == []
 
 
 def test_broken_transcript_returns_422_with_line_numbers() -> None:
@@ -142,3 +165,54 @@ def test_get_unknown_meeting_returns_404_problem() -> None:
 
 def test_get_meeting_with_malformed_id_is_rejected() -> None:
     assert client_with(FakeMeetingRepository()).get(f"{URL}/not-a-uuid").status_code == 422
+
+
+THREE_LINES = (
+    b"[00:00:01] Priya: Ship on Friday.\n"
+    b"[00:00:05] Bob: QA needs two more days.\n"
+    b"[00:00:09] Priya: Then Tuesday, QA first.\n"
+)
+
+
+def upload_three_lines(client: TestClient) -> str:
+    response = client.post(URL, files={"file": ("a.txt", THREE_LINES, "text/plain")})
+    return str(response.json()["id"])
+
+
+def test_utterances_are_paged_in_order() -> None:
+    client = client_with(FakeMeetingRepository())
+    meeting_id = upload_three_lines(client)
+
+    first = client.get(f"{URL}/{meeting_id}/utterances", params={"limit": 2}).json()
+    rest = client.get(
+        f"{URL}/{meeting_id}/utterances", params={"limit": 2, "from_seq": first["next_cursor"]}
+    ).json()
+
+    assert [u["seq"] for u in first["items"]] == [0, 1]
+    assert first["next_cursor"] == "2"
+    assert first["items"][0] == {
+        "seq": 0,
+        "speaker": "Priya",
+        "start_s": 1.0,
+        "end_s": 5.0,
+        "text": "Ship on Friday.",
+    }
+    assert [u["seq"] for u in rest["items"]] == [2]
+    assert rest["next_cursor"] is None
+
+
+def test_utterances_can_be_searched() -> None:
+    client = client_with(FakeMeetingRepository())
+    meeting_id = upload_three_lines(client)
+
+    body = client.get(f"{URL}/{meeting_id}/utterances", params={"q": " qa "}).json()
+
+    assert [u["seq"] for u in body["items"]] == [1, 2]
+
+
+def test_utterances_of_unknown_meeting_return_404() -> None:
+    response = client_with(FakeMeetingRepository()).get(
+        f"{URL}/00000000-0000-0000-0000-000000000000/utterances"
+    )
+
+    assert response.status_code == 404

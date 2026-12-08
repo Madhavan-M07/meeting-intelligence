@@ -174,3 +174,19 @@ async def test_talk_time_sums_utterance_durations_per_speaker(session: AsyncSess
         ("Priya", 8.0, 2),
         ("Bob", 6.0, 1),
     ]
+
+
+async def test_utterances_page_from_a_line_and_search_text(session: AsyncSession) -> None:
+    repository = SqlMeetingRepository(session)
+    meeting = await repository.add(new_meeting())
+    await session.commit()
+
+    first = await repository.utterances(meeting.id, from_seq=0, limit=2)
+    rest = await repository.utterances(meeting.id, from_seq=2, limit=2)
+    found = await repository.utterances(meeting.id, from_seq=0, limit=10, text_query="qa")
+
+    assert [u.seq for u in first.items] == [0, 1]
+    assert first.next_from_seq == 2
+    assert [(u.seq, u.speaker, u.text) for u in rest.items] == [(2, "Priya", "Then Tuesday.")]
+    assert rest.next_from_seq is None
+    assert [u.seq for u in found.items] == [1]
