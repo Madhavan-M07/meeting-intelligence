@@ -1,11 +1,19 @@
 """In-memory fakes for the service interfaces in app/services/ports.py. No database, no network."""
 
+import zlib
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import TracebackType
+from typing import Any
 from uuid import UUID, uuid4
 
+from app.domain.chat import ChatMessage
+from app.domain.chunk import Chunk, ChunkHit, SearchFilters
+from app.domain.errors import DependencyUnavailableError
 from app.domain.meeting import Meeting, MeetingPage, MeetingStatus, NewMeeting, SpeakerTalkTime
-from app.domain.transcript import Transcript
+from app.domain.routing import Route, RoutedQuestion
+from app.domain.transcript import Transcript, Utterance, UtterancePage
 
 
 class FakeMeetingRepository:
@@ -50,6 +58,38 @@ class FakeMeetingRepository:
         newest_first = sorted(matching, key=lambda m: m.created_at, reverse=True)
         return MeetingPage(items=tuple(newest_first[:limit]), next_cursor=None)
 
+    async def utterances(
+        self, meeting_id: UUID, from_seq: int, limit: int, text_query: str | None = None
+    ) -> UtterancePage:
+        matching = [
+            u
+            for u in self.transcripts[meeting_id].utterances
+            if u.seq >= from_seq and (not text_query or text_query.lower() in u.text.lower())
+        ]
+        page = matching[:limit]
+        has_more = len(matching) > limit
+        return UtterancePage(tuple(page), page[-1].seq + 1 if has_more else None)
+
+    async def all_utterances(self, meeting_id: UUID) -> tuple[Utterance, ...]:
+        return self.transcripts[meeting_id].utterances
+
+    async def utterances_between(
+        self, meeting_id: UUID, first_seq: int, last_seq: int
+    ) -> tuple[Utterance, ...]:
+        return tuple(
+            u for u in self.transcripts[meeting_id].utterances if first_seq <= u.seq <= last_seq
+        )
+
+    async def speaker_names(self, meeting_ids: Sequence[UUID] = ()) -> tuple[str, ...]:
+        names = {
+            u.speaker
+            for meeting_id, transcript in self.transcripts.items()
+            if self.meetings[meeting_id].status is MeetingStatus.READY
+            and (not meeting_ids or meeting_id in meeting_ids)
+            for u in transcript.utterances
+        }
+        return tuple(sorted(names))
+
     async def talk_time(self, meeting_id: UUID) -> tuple[SpeakerTalkTime, ...]:
         totals: dict[str, tuple[float, int]] = {}
         for u in self.transcripts[meeting_id].utterances:
@@ -62,3 +102,154 @@ class FakeMeetingRepository:
         self, meeting_id: UUID, status: MeetingStatus, error: str | None = None
     ) -> None:
         self.meetings[meeting_id] = replace(self.meetings[meeting_id], status=status, error=error)
+
+
+class FakeChunkRepository:
+    def __init__(self) -> None:
+        self.stored: dict[UUID, list[tuple[Chunk, list[float], str]]] = {}
+
+    async def replace_for_meeting(
+        self,
+        meeting_id: UUID,
+        chunks: Sequence[Chunk],
+        vectors: Sequence[Sequence[float]],
+        embedding_model: str,
+    ) -> None:
+        self.stored[meeting_id] = [
+            (c, list(v), embedding_model) for c, v in zip(chunks, vectors, strict=True)
+        ]
+
+
+class FakeEmbedder:
+    """Deterministic vectors without a model: a hashed bag of words, so shared words → similar."""
+
+    def __init__(self, dimension: int = 384, fail: bool = False) -> None:
+        self.dimension = dimension
+        self.fail = fail
+        self.documents: list[str] = []
+
+    @property
+    def model_name(self) -> str:
+        return "fake-embedder"
+
+    async def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        if self.fail:
+            raise RuntimeError("embedding model unavailable")
+        self.documents.extend(texts)
+        return [self._vector(t) for t in texts]
+
+    async def embed_query(self, text: str) -> list[float]:
+        return self._vector(text)
+
+    def _vector(self, text: str) -> list[float]:
+        values = [0.0] * self.dimension
+        for word in text.lower().split():
+            values[zlib.crc32(word.encode()) % self.dimension] += 1.0
+        values[0] += 1e-6  # never an all-zero vector
+        return values
+
+
+class FakeUnitOfWork:
+    """Shares one set of fake repositories; counts commits and rollbacks."""
+
+    def __init__(
+        self, meetings: FakeMeetingRepository, chunks: FakeChunkRepository | None = None
+    ) -> None:
+        self._meetings = meetings
+        self._chunks = chunks or FakeChunkRepository()
+        self.commits = 0
+        self.rollbacks = 0
+
+    @property
+    def meetings(self) -> FakeMeetingRepository:
+        return self._meetings
+
+    @property
+    def chunks(self) -> FakeChunkRepository:
+        return self._chunks
+
+    async def __aenter__(self) -> "FakeUnitOfWork":
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if exc_type is None:
+            self.commits += 1
+        else:
+            self.rollbacks += 1
+
+
+class FakeProcessor:
+    """Records which meetings were scheduled for background processing."""
+
+    def __init__(self) -> None:
+        self.processed: list[UUID] = []
+
+    async def process(self, meeting_id: UUID) -> None:
+        self.processed.append(meeting_id)
+
+
+class FakeLLMClient:
+    """Scripted replies; records every call. `fail` makes every call raise like a dead model."""
+
+    def __init__(
+        self,
+        json_reply: dict[str, Any] | None = None,
+        text_pieces: Sequence[str] = ("An answer.",),
+        fail: bool = False,
+    ) -> None:
+        self.json_reply = json_reply or {}
+        self.text_pieces = list(text_pieces)
+        self.fail = fail
+        self.calls: list[tuple[str, str, list[ChatMessage]]] = []
+
+    @property
+    def model_name(self) -> str:
+        return "fake-llm"
+
+    async def generate_json(
+        self, system: str, messages: Sequence[ChatMessage], schema: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        self.calls.append(("json", system, list(messages)))
+        if self.fail:
+            raise DependencyUnavailableError("llm")
+        return self.json_reply
+
+    async def stream_text(self, system: str, messages: Sequence[ChatMessage]) -> AsyncIterator[str]:
+        self.calls.append(("text", system, list(messages)))
+        if self.fail:
+            raise DependencyUnavailableError("llm")
+        for piece in self.text_pieces:
+            yield piece
+
+
+class FakeRetriever:
+    """Returns fixed hits and records each search."""
+
+    def __init__(self, hits: Sequence[ChunkHit] = ()) -> None:
+        self.hits = list(hits)
+        self.searches: list[tuple[str, SearchFilters | None]] = []
+
+    async def search(
+        self, question: str, filters: SearchFilters | None = None, top_k: int = 6
+    ) -> list[ChunkHit]:
+        self.searches.append((question, filters))
+        return self.hits[:top_k]
+
+
+class FakeRouter:
+    """Routes every question the same way; records what it was given."""
+
+    def __init__(self, routed: RoutedQuestion | None = None) -> None:
+        self.routed = routed
+        self.calls: list[tuple[str, list[ChatMessage], list[str]]] = []
+
+    async def route(
+        self, question: str, history: Sequence[ChatMessage], known_speakers: Sequence[str]
+    ) -> RoutedQuestion:
+        self.calls.append((question, list(history), list(known_speakers)))
+        return self.routed or RoutedQuestion(Route.FACTUAL_QA, None, question)

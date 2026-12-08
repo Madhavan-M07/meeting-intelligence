@@ -6,11 +6,16 @@ This is the only place that reads configuration. Everything else receives a `Set
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # `../.env` is the project-root .env when running from backend/; a later file wins.
+    # In Docker, compose passes the variables in, so neither file is needed there.
+    model_config = SettingsConfigDict(
+        env_file=("../.env", ".env"), env_file_encoding="utf-8", extra="ignore"
+    )
 
     app_env: Literal["local", "test", "production"] = "local"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -19,6 +24,23 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://meetings:meetings@localhost:5432/meetings"
     # Largest transcript upload accepted (docs/product-spec.md: 5 MB)
     max_upload_bytes: int = 5 * 1024 * 1024
+
+    # Embeddings (ADR 0002). Changing the model means re-embedding every chunk.
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dimension: int = 384
+    # bge recommends this instruction for short queries against longer passages; passages get none
+    embedding_query_prefix: str = "Represent this sentence for searching relevant passages: "
+    # Where the model files are downloaded to (None = fastembed's default cache folder)
+    embedding_cache_dir: str | None = None
+
+    # Language models: Gemini (free tier) first, local Ollama model as the fallback.
+    # Without a Gemini key only the local model is used.
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.5-flash"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5:3b"
+    # A local model on CPU can take a while for a full answer
+    llm_timeout_s: float = 120.0
 
 
 @lru_cache
