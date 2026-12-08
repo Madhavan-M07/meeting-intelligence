@@ -10,16 +10,30 @@ from app.domain.transcript import SourceFormat, Transcript, Utterance
 MAX_UTTERANCES = 20_000
 MAX_REPORTED_ERRORS = 50
 MAX_SPEAKER_NAME_LENGTH = 60
+# Longer "labels" are almost always sentences with a colon ("We agreed on three things: ...").
+MAX_SPEAKER_NAME_WORDS = 4
 
 # "H:MM:SS" / "HH:MM:SS", optional fraction ("." or ","): minutes and seconds 0-59
 _HOURS_CLOCK = re.compile(r"^(\d{1,2}):([0-5]\d):([0-5]\d)(?:[.,](\d{1,3}))?$")
 # "M:SS" / "MM:SS" / "MMM:SS" for meetings written without hours (e.g. 75:10)
 _MINUTES_CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d)(?:[.,](\d{1,3}))?$")
 
-# "Speaker Name: text". The speaker is everything up to the first colon.
-SPEAKER_AND_TEXT = re.compile(
-    rf"^(?P<speaker>[^:\s][^:]{{0,{MAX_SPEAKER_NAME_LENGTH - 1}}}?)\s*:\s*(?P<text>.*)$"
+# "Speaker Name: text". The speaker is everything up to the first colon,
+# unless that colon belongs to a URL ("https://...").
+_SPEAKER_AND_TEXT = re.compile(
+    rf"^(?P<speaker>[^:\s][^:]{{0,{MAX_SPEAKER_NAME_LENGTH - 1}}}?)\s*:(?!//)\s*(?P<text>.*)$"
 )
+
+
+def split_speaker(line: str) -> tuple[str, str] | None:
+    """Split 'Speaker: text' into (speaker, text). None if there is no plausible speaker label."""
+    match = _SPEAKER_AND_TEXT.match(line)
+    if match is None:
+        return None
+    speaker = match["speaker"].strip()
+    if len(speaker.split()) > MAX_SPEAKER_NAME_WORDS:
+        return None
+    return speaker, match["text"].strip()
 
 
 def parse_clock(value: str) -> float | None:

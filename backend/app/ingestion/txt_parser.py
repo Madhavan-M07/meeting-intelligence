@@ -15,10 +15,11 @@ import re
 
 from app.domain.errors import LineError
 from app.domain.transcript import Transcript
-from app.ingestion.parsing import SPEAKER_AND_TEXT, DraftUtterance, assemble, parse_clock
+from app.ingestion.parsing import DraftUtterance, assemble, parse_clock, split_speaker
 
-# Only digit/colon/dot/comma brackets count as timestamps, so "[laughs]" is ordinary text.
-_TIMESTAMPED_LINE = re.compile(r"^\[(?P<timestamp>[\d:.,]+)\]\s*(?P<rest>.*)$")
+# Only brackets of digits/dots/commas with at least one colon count as timestamps,
+# so "[laughs]" and "[1]" are ordinary text.
+_TIMESTAMPED_LINE = re.compile(r"^\[(?P<timestamp>[\d.,]*:[\d:.,]*)\]\s*(?P<rest>.*)$")
 
 
 def parse_txt(text: str) -> Transcript:
@@ -43,7 +44,7 @@ def parse_txt(text: str) -> Transcript:
             errors.append(LineError(line_no, f"invalid timestamp [{timestamped['timestamp']}]"))
             continue
 
-        labelled = SPEAKER_AND_TEXT.match(timestamped["rest"])
+        labelled = split_speaker(timestamped["rest"])
         if labelled is None:
             errors.append(LineError(line_no, "missing speaker label (expected 'Speaker: text')"))
             continue
@@ -52,11 +53,11 @@ def parse_txt(text: str) -> Transcript:
             errors.append(LineError(line_no, "timestamp goes backwards"))
             continue
 
-        spoken = labelled["text"].strip()
+        speaker, spoken = labelled
         drafts.append(
             DraftUtterance(
                 line=line_no,
-                speaker=labelled["speaker"].strip(),
+                speaker=speaker,
                 start_s=start_s,
                 parts=[spoken] if spoken else [],
             )

@@ -38,6 +38,12 @@ def test_line_without_timestamp_continues_previous_utterance() -> None:
     )
 
 
+def test_bracketed_number_without_colon_continues_previous_utterance() -> None:
+    transcript = parse_txt("[00:00:01] A: Two options:\n[1] ship Friday\n[2] slip a week\n")
+
+    assert transcript.utterances[0].text == "Two options: [1] ship Friday [2] slip a week"
+
+
 def test_blank_lines_and_windows_line_endings_are_ignored() -> None:
     transcript = parse_txt("\r\n[00:00:01] A: one\r\n\r\n[00:00:02] B: two\r\n")
 

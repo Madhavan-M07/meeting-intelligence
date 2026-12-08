@@ -1,7 +1,13 @@
 import pytest
 
 from app.domain.errors import LineError, TranscriptFormatError
-from app.ingestion.parsing import MAX_REPORTED_ERRORS, DraftUtterance, assemble, parse_clock
+from app.ingestion.parsing import (
+    MAX_REPORTED_ERRORS,
+    DraftUtterance,
+    assemble,
+    parse_clock,
+    split_speaker,
+)
 
 
 @pytest.mark.parametrize(
@@ -65,3 +71,28 @@ def test_assemble_caps_reported_errors() -> None:
     reported = caught.value.errors
     assert len(reported) == MAX_REPORTED_ERRORS + 1
     assert reported[-1] == LineError(None, "...and 10 more problems")
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("Priya: hello", ("Priya", "hello")),
+        ("Dr. Mary-Jane O'Neil: Note: a colon", ("Dr. Mary-Jane O'Neil", "Note: a colon")),
+        ("Priya: see https://example.com", ("Priya", "see https://example.com")),
+        ("Priya:", ("Priya", "")),
+    ],
+)
+def test_split_speaker_accepts_speaker_labels(line: str, expected: tuple[str, str]) -> None:
+    assert split_speaker(line) == expected
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "no colon here",
+        "check https://example.com",
+        "We agreed on three things today: scope, budget, dates",
+    ],
+)
+def test_split_speaker_rejects_urls_and_sentences(line: str) -> None:
+    assert split_speaker(line) is None

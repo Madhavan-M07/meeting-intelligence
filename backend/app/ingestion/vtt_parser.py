@@ -2,6 +2,7 @@
 
 Speakers come from a voice tag (`<v Priya>text</v>`, Teams/Meet) or a `Name: text` prefix (Zoom).
 Cues without a speaker are rejected, because every answer must cite who said it.
+Cues without any text are skipped.
 
 Teams splits one speaker turn into many short cues. Consecutive cues from the same speaker
 with a gap of at most MERGE_GAP_S are merged into one utterance, so an utterance is a speaker turn
@@ -14,7 +15,7 @@ from collections.abc import Iterator
 
 from app.domain.errors import LineError, TranscriptFormatError
 from app.domain.transcript import Transcript
-from app.ingestion.parsing import SPEAKER_AND_TEXT, DraftUtterance, assemble, parse_clock
+from app.ingestion.parsing import DraftUtterance, assemble, parse_clock, split_speaker
 
 MERGE_GAP_S = 2.0
 
@@ -99,19 +100,26 @@ def _add_or_merge(
 
 
 def _speaker_segments(payload: str) -> list[tuple[str | None, str]]:
-    """Split a cue payload into (speaker, text) parts. One cue can hold several voices."""
+    """Split a cue payload into (speaker, text) parts. One cue can hold several voices.
+
+    Text before the first voice tag has no speaker; it is returned as (None, text), never dropped.
+    """
     voices = list(_VOICE_TAG.finditer(payload))
     if voices:
         segments: list[tuple[str | None, str]] = []
+        if unvoiced := _clean(payload[: voices[0].start()]):
+            segments.append((None, unvoiced))
         for index, voice in enumerate(voices):
             end = voices[index + 1].start() if index + 1 < len(voices) else len(payload)
             segments.append((voice["speaker"].strip(), _clean(payload[voice.end() : end])))
         return segments
 
     cleaned = _clean(payload)
-    labelled = SPEAKER_AND_TEXT.match(cleaned)
+    if not cleaned:
+        return []
+    labelled = split_speaker(cleaned)
     if labelled:
-        return [(labelled["speaker"].strip(), labelled["text"].strip())]
+        return [labelled]
     return [(None, cleaned)]
 
 

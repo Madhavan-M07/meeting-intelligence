@@ -111,6 +111,20 @@ def test_empty_cues_are_ignored() -> None:
     assert [u.speaker for u in transcript.utterances] == ["B"]
 
 
+def test_cue_with_timing_but_no_text_is_skipped() -> None:
+    transcript = parse_vtt(
+        vtt("00:00:01.000 --> 00:00:02.000", "00:00:05.000 --> 00:00:06.000\n<v B>hi</v>")
+    )
+
+    assert [u.text for u in transcript.utterances] == ["hi"]
+
+
+def test_text_before_first_voice_tag_is_reported_not_dropped() -> None:
+    errors = errors_of(vtt("00:00:01.000 --> 00:00:02.000\nhello <v B>hi</v>"))
+
+    assert errors == (LineError(3, "cue has no speaker label (expected <v Name> or 'Name: text')"),)
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
