@@ -461,6 +461,19 @@ I used **Claude Code** in VS Code as a pair programmer for most of the code, and
 
 ---
 
+## Screenshots
+
+**Meeting page:** summary, decisions and action items linked to their lines, talk time, transcript and chat.
+![Meeting page](docs/screenshots/meeting.png)
+
+**Ask AI across meetings** (dark theme): the answer cites speaker + timestamp, with the quoted lines below.
+![Ask AI](docs/screenshots/ask-ai.png)
+
+**Dashboard:** pick a meeting, read its briefing, chat about it.
+![Dashboard](docs/screenshots/dashboard.png)
+
+<img src="docs/screenshots/mobile.png" alt="Dashboard on a phone" width="300">
+
 ## Progress
 
 - [x] 1. Skeleton: Docker Compose, FastAPI + React apps, checks, CI
