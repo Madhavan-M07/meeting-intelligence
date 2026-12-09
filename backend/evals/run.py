@@ -3,6 +3,7 @@
     cd backend && uv run python -m evals.run                    # all stages (calls the LLM)
     cd backend && uv run python -m evals.run --retrieval-only   # search only: free, no LLM
     cd backend && uv run python -m evals.run --no-judge         # skip the answer-quality judge
+    cd backend && uv run python -m evals.run --no-chat          # search + extraction only (3 calls)
 
 Needs Postgres (`docker compose up -d db`). Uses its own database, `meetings_eval`, rebuilt on
 every run. Each stage is measured on its own, so a drop points at the stage that caused it:
@@ -11,6 +12,8 @@ every run. Each stage is measured on its own, so a drop points at the stage that
 - chat: every question goes once through the app's full chat pipeline (route, context, answer),
   after each sample meeting got its summary and outcomes from the app's own extraction;
   router accuracy and refusal correctness (unanswerable questions) come from that run
+- extraction: the decisions and action items the app extracted for each sample meeting,
+  against the hand labels (precision, recall, F1); matched when they cite a common line
 - judge: an LLM grades each answer to an answerable question: faithfulness, citation accuracy,
   correctness against the reference answer. Gemini only, never the small fallback model.
 
@@ -43,6 +46,7 @@ from app.db.unit_of_work import SqlUnitOfWork
 from app.domain.answer import ContextLine
 from app.domain.chunk import SearchFilters
 from app.domain.errors import DependencyUnavailableError
+from app.domain.outcomes import OutcomeSource
 from app.domain.routing import RoutedQuestion
 from app.retrieval.hybrid import HybridRetriever
 from app.services.chat import ChatService, Done, Token
@@ -61,7 +65,9 @@ from evals.metrics import (
     ChunkSpan,
     GoldLine,
     K,
+    Scores,
     hit_at_k,
+    match_by_source,
     mean,
     precision_at_k,
     reciprocal_rank,
@@ -90,6 +96,13 @@ TARGETS = {
     "faithfulness": Target(0.95),
     "citation accuracy": Target(0.90),
     CORRECTNESS: Target(CORRECTNESS_TARGET),
+    # ADR 0006: F1 >= 0.80, recall matters most
+    "decision precision": Target(None),
+    "decision recall": Target(None),
+    "decision F1": Target(0.80),
+    "action item precision": Target(None),
+    "action item recall": Target(None),
+    "action item F1": Target(0.80),
 }
 
 
@@ -140,11 +153,22 @@ class JudgedAnswer:
     error: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ExtractionResult:
+    """Extracted outcomes of one kind across the sample meetings, against the labels."""
+
+    kind: str  # "decision" or "action item"
+    scores: Scores
+    missed: list[str]  # ids of labelled items nothing matched
+    extra: list[str]  # extracted items that match no label, as "meeting: text"
+
+
 @dataclass(slots=True)
 class Report:
     retrieval: list[RetrievalResult] = field(default_factory=list)
     chat: list[ChatRun] = field(default_factory=list)
     judged: list[JudgedAnswer] = field(default_factory=list)
+    extraction: list[ExtractionResult] = field(default_factory=list)
     models_answered: Counter[str] = field(default_factory=Counter)
     judge_answered: Counter[str] = field(default_factory=Counter)
 
@@ -175,7 +199,18 @@ class Report:
             "faithfulness": (mean(faithful), len(faithful)),
             "citation accuracy": (mean(cited), len(cited)),
             CORRECTNESS: (mean(correct), len(correct)),
+            **self._extraction_metrics(),
         }
+
+    def _extraction_metrics(self) -> dict[str, tuple[float | None, int]]:
+        metrics: dict[str, tuple[float | None, int]] = {}
+        for name in ("decision", "action item"):
+            found = [e for e in self.extraction if e.kind == name]
+            scores = found[0].scores if found else Scores(0, 0, 0)
+            metrics[f"{name} precision"] = (scores.precision, scores.extracted)
+            metrics[f"{name} recall"] = (scores.recall, scores.gold)
+            metrics[f"{name} F1"] = (scores.f1, scores.gold)
+        return metrics
 
 
 def _share(flags: Sequence[bool]) -> float | None:
@@ -287,6 +322,7 @@ async def judge_answers(
 @dataclass(frozen=True, slots=True)
 class Options:
     retrieval_only: bool
+    chat: bool  # ask the questions (and judge the answers)
     judge: bool
     judge_model: str
     pause_s: float
@@ -314,9 +350,9 @@ async def run(settings: Settings, options: Options) -> Report:
         ids = await load_meetings(gold.meetings, unit_of_work, embedder, summarizer, settings)
         print(f"Indexed {len(ids)} sample meetings; running {len(gold.questions)} questions.")
         if not options.retrieval_only:
-            await _print_extracted(ids, unit_of_work)
+            report.extraction = await evaluate_extraction(gold, ids, unit_of_work)
         report.retrieval = await evaluate_retrieval(gold, ids, unit_of_work, embedder)
-        if not options.retrieval_only:
+        if options.chat and not options.retrieval_only:
             print("Asking every question through the chat pipeline...")
             report.chat = await run_chat(gold, ids, unit_of_work, embedder, llm, options.pause_s)
             if judge_model is not None:
@@ -332,22 +368,58 @@ async def run(settings: Settings, options: Options) -> Report:
     return report
 
 
-async def _print_extracted(ids: dict[str, UUID], unit_of_work: Callable[[], SqlUnitOfWork]) -> None:
-    """How many outcomes each meeting got: none means its outcome questions fall back to search."""
+async def evaluate_extraction(
+    gold: GoldSet, ids: dict[str, UUID], unit_of_work: Callable[[], SqlUnitOfWork]
+) -> list[ExtractionResult]:
+    """Compare what the app stored for each sample meeting with the hand labels."""
+    stored = {}
     for key, meeting_id in ids.items():
         async with unit_of_work() as uow:
-            outcomes = await uow.meetings.outcomes(meeting_id)
-        print(
-            f"  {key}: {len(outcomes.decisions)} decisions, "
-            f"{len(outcomes.action_items)} action items extracted"
+            stored[key] = await uow.meetings.outcomes(meeting_id)
+
+    def seqs(sources: Sequence[OutcomeSource]) -> frozenset[int]:
+        return frozenset(source.seq for source in sources)
+
+    decisions = compare_outcomes(
+        "decision",
+        {key: [(d.text, seqs(d.sources)) for d in o.decisions] for key, o in stored.items()},
+        [(d.id, d.meeting, frozenset(e.seq for e in d.evidence)) for d in gold.decisions],
+    )
+    action_items = compare_outcomes(
+        "action item",
+        {key: [(a.task, seqs(a.sources)) for a in o.action_items] for key, o in stored.items()},
+        [(a.id, a.meeting, frozenset(e.seq for e in a.evidence)) for a in gold.action_items],
+    )
+    return [decisions, action_items]
+
+
+def compare_outcomes(
+    kind: str,
+    extracted: dict[str, list[tuple[str, frozenset[int]]]],
+    labels: list[tuple[str, str, frozenset[int]]],
+) -> ExtractionResult:
+    matched, missed, extra = 0, [], []
+    for meeting, items in extracted.items():
+        meeting_labels = [(gid, lines) for gid, key, lines in labels if key == meeting]
+        pairs = match_by_source(
+            [lines for _, lines in items], [lines for _, lines in meeting_labels]
         )
+        matched += len(pairs)
+        matched_items = {ei for ei, _ in pairs}
+        matched_labels = {gi for _, gi in pairs}
+        missed += [gid for gi, (gid, _) in enumerate(meeting_labels) if gi not in matched_labels]
+        extra += [
+            f"{meeting}: {text}" for ei, (text, _) in enumerate(items) if ei not in matched_items
+        ]
+    total = sum(len(items) for items in extracted.values())
+    return ExtractionResult(kind, Scores(matched, total, len(labels)), missed, extra)
 
 
 def _judge_model(
     settings: Settings, options: Options, answered: Counter[str]
 ) -> RecordingModel | None:
     """Gemini only: a small local model is not a trustworthy judge (ADR 0007)."""
-    if options.retrieval_only or not options.judge:
+    if options.retrieval_only or not options.chat or not options.judge:
         return None
     if settings.gemini_api_key is None:
         print("No GEMINI_API_KEY: skipping the judge stage.")
@@ -389,6 +461,9 @@ def format_misses(report: Report) -> str:
             lines.append(f"  not refused      {q.id}: {q.question}")
         if q.answerable and not run.answered:
             lines.append(f"  declined         {q.id}: {q.question}")
+    for e in report.extraction:
+        lines += [f"  missed {e.kind:<12} {gid}" for gid in e.missed]
+        lines += [f"  extra {e.kind:<13} {text}" for text in e.extra]
     for j in report.judged:
         q = j.run.question
         if j.verdict is None:
@@ -418,6 +493,7 @@ def save_details(report: Report, settings: Settings, options: Options) -> Path:
         "judge_answered": dict(report.judge_answered),
         "retrieval": [asdict(r) for r in report.retrieval],
         "chat": [_chat_details(run) for run in report.chat],
+        "extraction": [asdict(e) for e in report.extraction],
         "judged": [
             {
                 "id": j.run.question.id,
@@ -455,6 +531,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--no-judge", action="store_true", help="skip the answer-quality judge")
     parser.add_argument(
+        "--no-chat",
+        action="store_true",
+        help="skip the questions: search and extraction only (one model call per meeting)",
+    )
+    parser.add_argument(
         "--judge-model",
         default=settings.gemini_model,
         help="Gemini model for the judge; a different one has its own free-tier quota",
@@ -467,7 +548,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="wait between LLM calls, to stay under a free-tier rate limit",
     )
     args = parser.parse_args(argv)
-    options = Options(args.retrieval_only, not args.no_judge, args.judge_model, args.pause)
+    options = Options(
+        args.retrieval_only, not args.no_chat, not args.no_judge, args.judge_model, args.pause
+    )
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     if options.retrieval_only:
         # Summaries are skipped on purpose (environment.NoSummary); indexing errors still show.
@@ -481,7 +564,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("\nShortfalls:")
     print(format_misses(report))
     if not options.retrieval_only:
-        print(f"\nChat calls answered by: {_counts(report.models_answered)}")
+        print(
+            f"\nApp model calls (extraction, chat) answered by: {_counts(report.models_answered)}"
+        )
         print(f"Judge calls answered by: {_counts(report.judge_answered)} (free tier: no cost)")
     print(f"\nDetails: {save_details(report, settings, options)}")
     return 0

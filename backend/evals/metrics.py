@@ -61,3 +61,57 @@ def reciprocal_rank(relevant: Sequence[bool]) -> float:
 def mean(values: Sequence[float]) -> float | None:
     """None for an empty list, so a stage that did not run is shown as missing, not as 0."""
     return sum(values) / len(values) if values else None
+
+
+@dataclass(frozen=True, slots=True)
+class Scores:
+    """Precision, recall and F1 of a set of extracted items against labelled ones (ADR 0007).
+    None where the count it divides by is zero.
+    """
+
+    matched: int
+    extracted: int
+    gold: int
+
+    @property
+    def precision(self) -> float | None:
+        return self.matched / self.extracted if self.extracted else None
+
+    @property
+    def recall(self) -> float | None:
+        return self.matched / self.gold if self.gold else None
+
+    @property
+    def f1(self) -> float | None:
+        p, r = self.precision, self.recall
+        if p is None or r is None:
+            return None
+        return 2 * p * r / (p + r) if p + r else 0.0
+
+
+def match_by_source(
+    extracted: Sequence[frozenset[int]], gold: Sequence[frozenset[int]]
+) -> list[tuple[int, int]]:
+    """Pair extracted items with labelled ones of the same meeting that cite a common line.
+
+    Each item is used at most once, so a duplicate counts as a false positive. Pairs sharing the
+    most lines are taken first. Returns (extracted index, gold index) pairs.
+    """
+    candidates = sorted(
+        (
+            (len(e & g), ei, gi)
+            for ei, e in enumerate(extracted)
+            for gi, g in enumerate(gold)
+            if e & g
+        ),
+        key=lambda c: (-c[0], c[1], c[2]),
+    )
+    used_extracted: set[int] = set()
+    used_gold: set[int] = set()
+    pairs = []
+    for _, ei, gi in candidates:
+        if ei not in used_extracted and gi not in used_gold:
+            used_extracted.add(ei)
+            used_gold.add(gi)
+            pairs.append((ei, gi))
+    return pairs

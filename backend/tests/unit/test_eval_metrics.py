@@ -5,7 +5,9 @@ import pytest
 from evals.metrics import (
     ChunkSpan,
     GoldLine,
+    Scores,
     hit_at_k,
+    match_by_source,
     mean,
     precision_at_k,
     reciprocal_rank,
@@ -46,3 +48,38 @@ def test_short_or_empty_results() -> None:
 def test_mean_of_nothing_is_missing_not_zero() -> None:
     assert mean([]) is None
     assert mean([1.0, 0.0]) == pytest.approx(0.5)
+
+
+def test_extracted_items_match_labels_that_share_a_source_line() -> None:
+    extracted = [frozenset({5}), frozenset({1, 2}), frozenset({9})]
+    gold = [frozenset({2, 3}), frozenset({5, 6}), frozenset({7})]
+
+    assert sorted(match_by_source(extracted, gold)) == [(0, 1), (1, 0)]
+
+
+def test_a_duplicate_matches_only_once() -> None:
+    extracted = [frozenset({4}), frozenset({4})]
+
+    assert match_by_source(extracted, [frozenset({4})]) == [(0, 0)]
+
+
+def test_the_closest_pair_wins() -> None:
+    # extracted 0 shares one line with gold 0 but two with gold 1
+    extracted = [frozenset({1, 2, 3}), frozenset({1})]
+    gold = [frozenset({1}), frozenset({2, 3})]
+
+    assert sorted(match_by_source(extracted, gold)) == [(0, 1), (1, 0)]
+
+
+def test_precision_recall_and_f1() -> None:
+    scores = Scores(matched=3, extracted=4, gold=6)
+
+    assert scores.precision == pytest.approx(0.75)
+    assert scores.recall == pytest.approx(0.5)
+    assert scores.f1 == pytest.approx(0.6)
+
+
+def test_scores_with_nothing_to_divide_by() -> None:
+    assert Scores(0, 0, 3).precision is None
+    assert Scores(0, 0, 3).f1 is None
+    assert Scores(0, 2, 3).f1 == 0.0
