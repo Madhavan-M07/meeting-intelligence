@@ -26,7 +26,7 @@
   --speaker-4: #8a7a4f;
   --speaker-5: #4f7d7d;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
-  --sidebar-width: 240px;
+  --sidebar-width: 256px;
   --sidebar-collapsed-width: 64px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 

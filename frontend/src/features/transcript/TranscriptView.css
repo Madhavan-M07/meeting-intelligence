@@ -4,13 +4,15 @@
 
 .transcript__tools {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   margin-bottom: var(--space-3);
 }
 
 .transcript__search {
   display: flex;
-  flex: 1;
+  flex: 1 1 180px;
+  min-width: 0;
   align-items: center;
   gap: var(--space-2);
   height: 34px;

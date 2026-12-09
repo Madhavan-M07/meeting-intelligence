@@ -33,14 +33,25 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-1);
+}
+
+/* Collapsed, the toggle sits under the logo: the 64px rail has no room beside it. */
+.shell--collapsed .sidebar__top {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
 }
 
 .sidebar__brand {
   display: flex;
+  flex: 1;
   align-items: center;
-  gap: var(--space-3);
+  min-width: 0;
+  gap: var(--space-2);
   height: 40px;
   padding: 0 4px;
+  font-size: 0.92rem;
   font-weight: 650;
   letter-spacing: -0.01em;
   text-decoration: none;
@@ -105,6 +116,13 @@
 .sidebar__link svg,
 .sidebar__collapse svg {
   flex-shrink: 0;
+}
+
+.sidebar__collapse {
+  flex-shrink: 0;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
 }
 
 .sidebar__link:hover,
@@ -328,6 +346,10 @@
 
   .topbar {
     padding: 0 var(--space-3);
+  }
+
+  .topbar__back {
+    flex: 0 0 auto;
   }
 
   .topbar__back span {

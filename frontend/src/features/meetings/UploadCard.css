@@ -62,6 +62,12 @@
   gap: var(--space-3);
 }
 
+@media (max-width: 560px) {
+  .upload__fields {
+    grid-template-columns: 1fr;
+  }
+}
+
 .field {
   display: flex;
   flex-direction: column;

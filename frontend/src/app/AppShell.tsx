@@ -81,6 +81,17 @@ export function AppShell() {
             </span>
             <span className="sidebar__label">Meeting Intelligence</span>
           </Link>
+          <button
+            type="button"
+            className="sidebar__collapse"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            aria-controls="sidebar"
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            <Icon name={collapsed ? 'expand' : 'collapse'} />
+          </button>
           <Button
             variant="ghost"
             iconOnly
@@ -113,18 +124,6 @@ export function AppShell() {
           <div className="sidebar__status">
             <BackendStatus />
           </div>
-          <button
-            type="button"
-            className="sidebar__collapse"
-            onClick={toggleCollapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-expanded={!collapsed}
-            aria-controls="sidebar"
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            <Icon name={collapsed ? 'expand' : 'collapse'} />
-            <span className="sidebar__label">Collapse</span>
-          </button>
         </div>
       </aside>
 
