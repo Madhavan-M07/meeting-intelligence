@@ -16,8 +16,8 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
-      - key: CORS_ORIGINS # the frontend's URL; change it if Render gives the site another name
-        value: '["https://meeting-intelligence-web.onrender.com"]'
+      - key: CORS_ORIGINS # the frontend's URL (Render added a suffix: the plain name was taken)
+        value: '["https://meeting-intelligence-web-zx2m.onrender.com"]'
 
   - type: web
     name: meeting-intelligence-web
@@ -26,8 +26,8 @@ services:
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
     envVars:
-      - key: VITE_API_BASE_URL # the API's URL; change it if Render gives the API another name
-        value: https://meeting-intelligence-api.onrender.com
+      - key: VITE_API_BASE_URL # the API's URL (Render added a suffix: the plain name was taken)
+        value: https://meeting-intelligence-api-c15g.onrender.com
     routes:
       # Single-page app: every path (e.g. /meetings/42) is served by index.html
       - type: rewrite
