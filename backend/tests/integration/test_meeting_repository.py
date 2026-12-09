@@ -12,6 +12,7 @@ from app.db.meeting_repository import SqlMeetingRepository
 from app.db.models import Base, MeetingRow, UtteranceRow
 from app.domain.errors import InvalidCursorError
 from app.domain.meeting import MeetingStatus, MeetingSummary, NewMeeting, SummaryStatus
+from app.domain.outcomes import ActionItemStatus, NewActionItem, NewDecision, OutcomeSource
 from app.ingestion.txt_parser import parse_txt
 
 pytestmark = pytest.mark.anyio
@@ -244,3 +245,68 @@ async def test_only_pending_summaries_of_ready_meetings_count_as_interrupted(
         "Still processing": SummaryStatus.PENDING,
         "Done": SummaryStatus.READY,
     }
+
+
+async def test_outcomes_are_stored_and_read_back_with_their_source_lines(
+    session: AsyncSession,
+) -> None:
+    repository = SqlMeetingRepository(session)
+    meeting = await repository.add(new_meeting())
+    summary = MeetingSummary(
+        "Ship Tuesday.",
+        ("Launch",),
+        decisions=(NewDecision("Ship on Tuesday", ("Priya", "Bob"), (1, 2), 9.0),),
+        action_items=(
+            NewActionItem("Finish QA", "Bob", "Tuesday", (1,), 9.0),
+            NewActionItem("Book the launch call", None, None, (0,), 1.0),
+        ),
+    )
+
+    await repository.save_summary(meeting.id, summary, "summary_v2")
+    session.expire_all()
+    outcomes = await repository.outcomes(meeting.id)
+
+    [decision] = outcomes.decisions
+    assert (decision.text, decision.made_by) == ("Ship on Tuesday", ("Priya", "Bob"))
+    assert decision.sources == (
+        OutcomeSource(1, "Bob", 9.0),
+        OutcomeSource(2, "Priya", 15.0),
+    )
+    # in transcript order, not the order they were extracted in
+    assert [(a.task, a.owner, a.due_text) for a in outcomes.action_items] == [
+        ("Book the launch call", None, None),
+        ("Finish QA", "Bob", "Tuesday"),
+    ]
+    assert {a.status for a in outcomes.action_items} == {ActionItemStatus.OPEN}
+    assert outcomes.open_action_item_count == 2
+
+
+async def test_writing_outcomes_again_replaces_the_old_ones(session: AsyncSession) -> None:
+    repository = SqlMeetingRepository(session)
+    meeting = await repository.add(new_meeting())
+    first = MeetingSummary("v1", (), (NewDecision("Old", (), (0,), 1.0),))
+    second = MeetingSummary("v2", (), (NewDecision("New", (), (2,), 15.0),))
+
+    await repository.save_summary(meeting.id, first, "summary_v2")
+    await repository.save_summary(meeting.id, second, "summary_v2")
+
+    assert [d.text for d in (await repository.outcomes(meeting.id)).decisions] == ["New"]
+
+
+async def test_the_database_refuses_an_outcome_without_a_source(session: AsyncSession) -> None:
+    repository = SqlMeetingRepository(session)
+    meeting = await repository.add(new_meeting())
+
+    with pytest.raises(IntegrityError, match="cites_a_source"):
+        await repository.save_summary(
+            meeting.id, MeetingSummary("x", (), (NewDecision("Uncited", (), (), 0.0),)), "v"
+        )
+
+
+async def test_a_meeting_without_outcomes_has_empty_lists(session: AsyncSession) -> None:
+    repository = SqlMeetingRepository(session)
+    meeting = await repository.add(new_meeting())
+
+    outcomes = await repository.outcomes(meeting.id)
+
+    assert (outcomes.decisions, outcomes.action_items) == ((), ())

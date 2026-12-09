@@ -11,6 +11,7 @@ from app.domain.meeting import (
     SpeakerStats,
     SummaryStatus,
 )
+from app.domain.outcomes import ActionItem, ActionItemStatus, Decision, OutcomeSource
 from app.domain.transcript import UtterancePage
 from app.services.ingestion import UploadedMeeting
 
@@ -94,6 +95,54 @@ class SpeakerStatsResponse(BaseModel):
         )
 
 
+class OutcomeSourceResponse(BaseModel):
+    """A transcript line an outcome cites; open it with GET /meetings/{id}/utterances?from_seq=."""
+
+    seq: int
+    speaker: str
+    start_s: float
+
+    @classmethod
+    def from_source(cls, source: OutcomeSource) -> "OutcomeSourceResponse":
+        return cls(seq=source.seq, speaker=source.speaker, start_s=source.start_s)
+
+
+class DecisionResponse(BaseModel):
+    id: UUID
+    text: str
+    made_by: list[str]
+    sources: list[OutcomeSourceResponse]
+
+    @classmethod
+    def from_decision(cls, decision: Decision) -> "DecisionResponse":
+        return cls(
+            id=decision.id,
+            text=decision.text,
+            made_by=list(decision.made_by),
+            sources=[OutcomeSourceResponse.from_source(s) for s in decision.sources],
+        )
+
+
+class ActionItemResponse(BaseModel):
+    id: UUID
+    task: str
+    owner: str | None
+    due_text: str | None
+    status: ActionItemStatus
+    sources: list[OutcomeSourceResponse]
+
+    @classmethod
+    def from_action_item(cls, item: ActionItem) -> "ActionItemResponse":
+        return cls(
+            id=item.id,
+            task=item.task,
+            owner=item.owner,
+            due_text=item.due_text,
+            status=item.status,
+            sources=[OutcomeSourceResponse.from_source(s) for s in item.sources],
+        )
+
+
 class MeetingDetailResponse(BaseModel):
     id: UUID
     title: str
@@ -106,11 +155,15 @@ class MeetingDetailResponse(BaseModel):
     summary_status: SummaryStatus
     topics: list[str]
     speakers: list[SpeakerStatsResponse]
+    decision_count: int
+    open_action_item_count: int
+    decisions: list[DecisionResponse]
+    action_items: list[ActionItemResponse]
     created_at: datetime
 
     @classmethod
     def from_detail(cls, detail: MeetingDetail) -> "MeetingDetailResponse":
-        meeting = detail.meeting
+        meeting, outcomes = detail.meeting, detail.outcomes
         return cls(
             id=meeting.id,
             title=meeting.title,
@@ -123,6 +176,10 @@ class MeetingDetailResponse(BaseModel):
             summary_status=meeting.summary_status,
             topics=list(meeting.topics),
             speakers=[SpeakerStatsResponse.from_stats(s) for s in detail.speakers],
+            decision_count=len(outcomes.decisions),
+            open_action_item_count=outcomes.open_action_item_count,
+            decisions=[DecisionResponse.from_decision(d) for d in outcomes.decisions],
+            action_items=[ActionItemResponse.from_action_item(a) for a in outcomes.action_items],
             created_at=meeting.created_at,
         )
 

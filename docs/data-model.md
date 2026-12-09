@@ -123,7 +123,7 @@ CREATE TABLE decisions (
     start_s     real   NOT NULL,
     created_at  timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ix_decisions_meeting ON decisions (meeting_id);
+CREATE INDEX ix_decisions_meeting_id ON decisions (meeting_id);
 
 CREATE TABLE action_items (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -131,14 +131,13 @@ CREATE TABLE action_items (
     task        text NOT NULL,
     owner       text,                             -- null when no owner was named
     due_text    text,                             -- as said: "by Thursday"
-    due_date    date,                             -- resolved when meeting_date is known
     status      action_item_status NOT NULL DEFAULT 'open',
     source_seqs int[] NOT NULL CHECK (cardinality(source_seqs) > 0),
     start_s     real  NOT NULL,
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ix_action_items_meeting      ON action_items (meeting_id);
+CREATE INDEX ix_action_items_meeting_id   ON action_items (meeting_id);
 CREATE INDEX ix_action_items_owner_status ON action_items (owner, status);
 
 -- Chat

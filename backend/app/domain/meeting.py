@@ -1,11 +1,12 @@
 """Meeting domain model: an uploaded transcript and its processing state."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID
 
+from app.domain.outcomes import MeetingOutcomes, NewActionItem, NewDecision
 from app.domain.transcript import SourceFormat, Transcript
 
 
@@ -25,10 +26,14 @@ class SummaryStatus(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class MeetingSummary:
-    """A short overview of one meeting and its main topics (ADR 0006)."""
+    """What one model pass over a meeting produces (ADR 0006): a short overview, its main
+    topics, and the decisions and action items, each citing its source lines.
+    """
 
     text: str
     topics: tuple[str, ...]
+    decisions: tuple[NewDecision, ...] = ()
+    action_items: tuple[NewActionItem, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +94,7 @@ class SpeakerStats:
 class MeetingDetail:
     meeting: Meeting
     speakers: tuple[SpeakerStats, ...]  # in order of first appearance
+    outcomes: MeetingOutcomes = field(default_factory=MeetingOutcomes)
 
 
 def speaker_stats(talk: Sequence[SpeakerTalkTime]) -> tuple[SpeakerStats, ...]:

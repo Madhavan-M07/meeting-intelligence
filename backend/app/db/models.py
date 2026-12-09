@@ -10,6 +10,7 @@ from typing import Any
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Computed,
     Date,
     DateTime,
@@ -38,6 +39,7 @@ MEETING_STATUS = ENUM("processing", "ready", "failed", name="meeting_status", cr
 SOURCE_FORMAT = ENUM("txt", "vtt", name="source_format", create_type=False)
 MESSAGE_ROLE = ENUM("user", "assistant", name="message_role", create_type=False)
 SUMMARY_STATUS = ENUM("pending", "ready", "failed", name="summary_status", create_type=False)
+ACTION_ITEM_STATUS = ENUM("open", "done", "dismissed", name="action_item_status", create_type=False)
 
 # Vector size of the embedding model (ADR 0002). A different model needs a migration and a re-index.
 EMBEDDING_DIMENSION = 384
@@ -159,3 +161,40 @@ class MessageRow(Base):
     citations: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)  # assistant only
     answered: Mapped[bool | None] = mapped_column(Boolean)  # assistant only
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class _OutcomeColumns:
+    """Shared by decisions and action items: every outcome cites its source lines (ADR 0006)."""
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    meeting_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("meetings.id", ondelete="CASCADE"), index=True
+    )
+    source_seqs: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    start_s: Mapped[float] = mapped_column(REAL)  # start of the first source line, for ordering
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DecisionRow(_OutcomeColumns, Base):
+    __tablename__ = "decisions"
+    __table_args__ = (CheckConstraint("cardinality(source_seqs) > 0", name="cites_a_source"),)
+
+    made_by: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # Declared after made_by: inside the class body this name hides sqlalchemy's text()
+    text: Mapped[str] = mapped_column(Text)
+
+
+class ActionItemRow(_OutcomeColumns, Base):
+    __tablename__ = "action_items"
+    __table_args__ = (
+        CheckConstraint("cardinality(source_seqs) > 0", name="cites_a_source"),
+        Index("ix_action_items_owner_status", "owner", "status"),
+    )
+
+    task: Mapped[str] = mapped_column(Text)
+    owner: Mapped[str | None] = mapped_column(Text)  # None when nobody was named
+    due_text: Mapped[str | None] = mapped_column(Text)  # as said: "by Thursday"
+    status: Mapped[str] = mapped_column(ACTION_ITEM_STATUS, server_default="open")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

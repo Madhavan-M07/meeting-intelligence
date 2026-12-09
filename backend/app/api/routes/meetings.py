@@ -106,7 +106,9 @@ async def list_meetings(
 async def get_meeting(
     meeting_id: UUID, service: Annotated[MeetingService, Depends(get_meeting_service)]
 ) -> MeetingDetailResponse:
-    """One meeting with status, summary and talk time per speaker. Polled while processing."""
+    """One meeting with status, summary, talk time per speaker, decisions and action items.
+    Polled while processing.
+    """
     return MeetingDetailResponse.from_detail(await service.get_meeting(meeting_id))
 
 

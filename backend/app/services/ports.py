@@ -25,6 +25,7 @@ from app.domain.meeting import (
     SpeakerTalkTime,
     SummaryStatus,
 )
+from app.domain.outcomes import MeetingOutcomes
 from app.domain.routing import RoutedQuestion
 from app.domain.transcript import HeardAudio, Utterance, UtterancePage
 
@@ -61,6 +62,8 @@ class MeetingRepository(Protocol):
     async def save_summary(
         self, meeting_id: UUID, summary: MeetingSummary, version: str
     ) -> None: ...
+
+    async def outcomes(self, meeting_id: UUID) -> MeetingOutcomes: ...
 
     async def fail_interrupted_summaries(self) -> int: ...
 

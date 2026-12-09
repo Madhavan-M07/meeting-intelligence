@@ -28,6 +28,13 @@ from app.domain.meeting import (
     SpeakerTalkTime,
     SummaryStatus,
 )
+from app.domain.outcomes import (
+    ActionItem,
+    ActionItemStatus,
+    Decision,
+    MeetingOutcomes,
+    OutcomeSource,
+)
 from app.domain.routing import Route, RoutedQuestion
 from app.domain.transcript import AudioSegment, HeardAudio, Transcript, Utterance, UtterancePage
 
@@ -38,6 +45,7 @@ class FakeMeetingRepository:
         self.added: list[NewMeeting] = []
         self.transcripts: dict[UUID, Transcript] = {}
         self.summary_versions: dict[UUID, str] = {}
+        self.saved_outcomes: dict[UUID, MeetingSummary] = {}
 
     async def add(self, new: NewMeeting) -> Meeting:
         now = datetime.now(UTC)
@@ -126,11 +134,39 @@ class FakeMeetingRepository:
 
     async def save_summary(self, meeting_id: UUID, summary: MeetingSummary, version: str) -> None:
         self.summary_versions[meeting_id] = version
+        self.saved_outcomes[meeting_id] = summary
         self.meetings[meeting_id] = replace(
             self.meetings[meeting_id],
             summary=summary.text,
             topics=summary.topics,
             summary_status=SummaryStatus.READY,
+        )
+
+    async def outcomes(self, meeting_id: UUID) -> MeetingOutcomes:
+        saved = self.saved_outcomes.get(meeting_id)
+        if saved is None:
+            return MeetingOutcomes()
+        lines = {u.seq: u for u in self.transcripts[meeting_id].utterances}
+
+        def sources(seqs: Sequence[int]) -> tuple[OutcomeSource, ...]:
+            return tuple(OutcomeSource(s, lines[s].speaker, lines[s].start_s) for s in seqs)
+
+        return MeetingOutcomes(
+            decisions=tuple(
+                Decision(uuid4(), d.text, d.made_by, sources(d.source_seqs))
+                for d in saved.decisions
+            ),
+            action_items=tuple(
+                ActionItem(
+                    uuid4(),
+                    a.task,
+                    a.owner,
+                    a.due_text,
+                    ActionItemStatus.OPEN,
+                    sources(a.source_seqs),
+                )
+                for a in saved.action_items
+            ),
         )
 
     async def fail_interrupted_summaries(self) -> int:

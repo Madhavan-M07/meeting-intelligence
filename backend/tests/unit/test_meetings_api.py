@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import get_meeting_processor, get_meeting_repository
 from app.config import Settings
-from app.domain.meeting import MeetingStatus, SummaryStatus
+from app.domain.meeting import MeetingStatus, MeetingSummary, SummaryStatus
+from app.domain.outcomes import NewActionItem, NewDecision
 from app.main import create_app
 from tests.fakes import FakeEmbedder, FakeMeetingRepository, FakeProcessor
 
@@ -283,3 +284,33 @@ def test_the_list_shows_each_summary_and_its_status() -> None:
     assert item["summary"] is None
     assert item["summary_status"] == "failed"
     assert item["conversation_count"] == 0
+
+
+def test_meeting_detail_includes_decisions_and_action_items_with_sources() -> None:
+    repository = FakeMeetingRepository()
+    client = client_with(repository)
+    meeting_id = UUID(client.post(URL, files={"file": ("a.txt", VALID, "text/plain")}).json()["id"])
+    summary = MeetingSummary(
+        "Ship Friday.",
+        (),
+        decisions=(NewDecision("Ship on Friday", ("Priya",), (0,), 1.0),),
+        action_items=(NewActionItem("Finish QA", "Bob", "two more days", (1,), 9.0),),
+    )
+    asyncio.run(repository.save_summary(meeting_id, summary, "summary_v2"))
+
+    body = client.get(f"{URL}/{meeting_id}").json()
+
+    assert body["decision_count"] == 1
+    assert body["open_action_item_count"] == 1
+    [decision] = body["decisions"]
+    assert decision["text"] == "Ship on Friday"
+    assert decision["made_by"] == ["Priya"]
+    assert decision["sources"] == [{"seq": 0, "speaker": "Priya", "start_s": 1.0}]
+    [item] = body["action_items"]
+    assert {k: item[k] for k in ("task", "owner", "due_text", "status")} == {
+        "task": "Finish QA",
+        "owner": "Bob",
+        "due_text": "two more days",
+        "status": "open",
+    }
+    assert item["sources"] == [{"seq": 1, "speaker": "Bob", "start_s": 9.0}]

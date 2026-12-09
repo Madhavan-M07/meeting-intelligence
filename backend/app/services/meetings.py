@@ -26,12 +26,15 @@ class MeetingService:
         return await self._meetings.list_page(limit, cursor, query or None)
 
     async def get_meeting(self, meeting_id: UUID) -> MeetingDetail:
-        """The meeting with talk-time stats per speaker. Raises MeetingNotFoundError."""
+        """The meeting with talk-time stats per speaker and its decisions and action items.
+        Raises MeetingNotFoundError.
+        """
         meeting = await self._meetings.get(meeting_id)
         if meeting is None:
             raise MeetingNotFoundError(meeting_id)
         talk = await self._meetings.talk_time(meeting_id)
-        return MeetingDetail(meeting=meeting, speakers=speaker_stats(talk))
+        outcomes = await self._meetings.outcomes(meeting_id)
+        return MeetingDetail(meeting=meeting, speakers=speaker_stats(talk), outcomes=outcomes)
 
     async def list_utterances(
         self, meeting_id: UUID, from_seq: int, limit: int, text_query: str | None = None

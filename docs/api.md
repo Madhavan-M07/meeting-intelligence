@@ -127,7 +127,7 @@ The UI polls `GET /meetings/{id}` every 2 s until `status` is `ready` or `failed
 }
 ```
 `conversation_count` is the number of saved chats about the meeting (see §6, `meeting_id`).
-`decision_count` and `open_action_item_count` are added with outcome extraction (ADR 0006); until then they are absent.
+Outcome counts are not in the list yet; `GET /meetings/{id}` (§3) has them.
 
 ## 3. `GET /meetings/{id}`
 
@@ -161,7 +161,6 @@ Response `200`:
     "task": "Prepare the QA test plan",
     "owner": "Bob",
     "due_text": "by Thursday",
-    "due_date": "2026-12-04",
     "status": "open",
     "sources": [{ "seq": 131, "speaker": "Priya", "start_s": 790.0 }]
   }],
@@ -172,8 +171,9 @@ While `processing`, `summary` is `null` and `topics`, `decisions` and `action_it
 The summary and topics are written after the meeting is `ready`, so questions can be asked meanwhile.
 `summary_status` is `pending` (being written; poll), `ready`, or `failed` (no model answered, the reply had no
 usable summary, or the server restarted while writing it; retry with 4b).
-`decision_count`, `open_action_item_count`, `decisions` and `action_items` are added with outcome extraction
-(ADR 0006); until then they are absent. Talk time counts an utterance without an end time as 0 s. When `failed`, `error` says why.
+`decisions` and `action_items` (ADR 0006) are written in the same pass as the summary, in transcript order;
+each cites its source lines (`sources`: seq, speaker, start). `due_text` is the deadline as said ("Thursday"),
+not resolved to a date. Writing the summary again (4b) replaces them. Talk time counts an utterance without an end time as 0 s. When `failed`, `error` says why.
 
 ## 4b. `POST /meetings/{id}/summary`
 
@@ -354,10 +354,11 @@ Offline only: an LLM judge for evals (ADR 0007). It is never called by the produ
 ```
 Items whose `source_seqs` are empty or point outside the transcript are dropped (guardrail).
 
-**Implemented so far:** `summary` and `topics` only (prompt `summary_v1`, `ai/summarizer.py`). Input is the
-transcript as `[HH:MM:SS] Speaker: text` lines, cut at 24,000 characters (the local model's context). The reply is
-trimmed and capped (summary ≤ 800 characters, ≤ 5 de-duplicated topics); an empty summary counts as failed.
-`decisions` and `action_items` follow.
+Implemented in `ai/summarizer.py`, prompt `summary_v2` (stored as the meeting's `extraction_version`). Input is the
+transcript as `[seq] (HH:MM:SS) Speaker: text` lines, cut at 24,000 characters (the local model's context). The reply is
+trimmed and capped (summary ≤ 800 characters, ≤ 5 de-duplicated topics, ≤ 30 decisions and 30 action items); an empty
+summary counts as failed. Names in `made_by` and `owner` are kept only if they are speakers of the meeting
+(an unknown owner becomes `null`).
 
 ### B2 output schema
 ```json
