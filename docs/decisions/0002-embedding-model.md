@@ -4,7 +4,7 @@ Status: Proposed (confirm recall@5 meets target)    Date: 2026-12-08
 
 ## Context
 
-Anthropic does not offer an embedding model, so we need a separate one. Requirements:
+The language models (ADR 0010) generate answers; retrieval needs a separate embedding model. Requirements:
 - Good retrieval on short conversational English text
 - Meeting content is sensitive, so keeping data local is a plus
 - Runs inside Docker with no extra API key, so setup is one command

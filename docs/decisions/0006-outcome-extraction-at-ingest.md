@@ -17,17 +17,20 @@ across the meeting, so retrieval misses some (low recall), and the model then re
 
 ## Decision
 
-After parsing, run one structured-output LLM pass over the full meeting to extract:
-- `Decision { text, made_by[], utterance_ids[], timestamp }`
-- `ActionItem { task, owner, due (nullable), utterance_ids[], timestamp, status }`
+After indexing (once the meeting is `ready`), run one structured-output LLM pass over the full meeting.
+The same call also writes the meeting summary and topics. It extracts:
+- `Decision { text, made_by[], source_seqs[], start_s }`
+- `ActionItem { task, owner (nullable), due_text (nullable, as said, e.g. "by Thursday"), source_seqs[], start_s, status }`
 
 Every record must cite the utterances it came from. Records with no valid citation are dropped (a guardrail).
 The `decisions` and `action_items` routes read these tables. Free-form questions still use RAG.
 
 ## Consequences
 
-- Ingest becomes slower by one LLM call per meeting. This is acceptable and can run as a background job.
-- Changing the extraction prompt requires re-running extraction. Store the prompt version on each record.
+- One extra LLM call per meeting. It runs in the background after indexing, so questions can be asked
+  while it is still running.
+- Changing the extraction prompt requires re-running extraction. The prompt version is stored per meeting
+  (`meetings.extraction_version`).
 
 ## Validation
 

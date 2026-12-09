@@ -9,8 +9,9 @@ We evaluate each pipeline stage separately, so that when quality drops we know w
 
 ## Eval set (`evals/`)
 
-~25–30 hand-written questions over `data/sample-transcripts/`. Each one records:
-`question`, `route`, `gold_utterance_ids[]` (where the answer lives), `reference_answer`.
+30 hand-written questions over `data/sample-transcripts/` (`evals/data/questions.json`). Each one records:
+`question`, `scope` (meetings asked about), `route`, `speaker`, `answerable`, `evidence` (where the answer
+lives, as meeting + printed timestamp, resolved to utterance seqs by the real parser), `reference_answer`.
 It includes **unanswerable** questions (the topic was never discussed) and speaker-specific ones.
 Plus hand-labelled decisions and action items per meeting (for 0006).
 
@@ -38,4 +39,4 @@ cannot recover from missing ones.
 - The eval runs offline from one command and prints a table. Results are committed with any change to
   chunking, embedding, retrieval or prompts, so ADRs 0001/0002/0004 point to real numbers.
 - LLM-judge prompts are versioned. Spot-check ~10% of judge verdicts by hand.
-- Unit tests never call paid APIs. The eval is the only place that does, and it reports its cost.
+- Unit tests never call paid APIs. The eval is the only place that does, and it reports which model answered each call.

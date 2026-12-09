@@ -27,15 +27,16 @@ Rough sizing: speech runs at ~130–160 words/min, about 200 tokens per minute o
 - Prepend a **context header** to the embedded text (not to the stored display text):
   `Meeting: <title> | <date> | Speakers: Alice, Bob | 00:12:10–00:14:02`.
   This lets speaker-specific and meeting-specific queries match even when the text never uses the name.
-- Store metadata per chunk: `meeting_id`, `speakers[]`, `start_ts`, `end_ts`, `utterance_ids[]`.
-  Citations point at utterances, so the UI can jump to the exact line.
+- Store metadata per chunk: `meeting_id`, the utterance range `first_seq`–`last_seq`, `speakers[]`,
+  `start_s`, `end_s`, and the `embedding_model` used. Citations point at utterances, so the UI can jump
+  to the exact line.
 
 ## Consequences
 
 - Duplicate text from the overlap (~10–15% more vectors). Acceptable at this size.
-- Retrieval results can contain near-duplicate neighbouring chunks. Deduplicate by `utterance_ids` before building the prompt.
+- Retrieval results can contain near-duplicate neighbouring chunks. Deduplicate by utterance (`seq`) before building the prompt, so each line appears once.
 
 ## Validation
 
-Sweep window size **200 / 400 / 800 tokens** × overlap **0 / 1 utterance** on the eval set (see 0007).
+Sweep window size **150 (current) / 250 / 400 tokens** × overlap **0 / 1 utterance** on the eval set (see 0007).
 Pick the setting with the best **recall@5**, using precision@5 to break ties. Record the results table here.
