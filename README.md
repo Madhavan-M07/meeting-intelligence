@@ -424,24 +424,41 @@ Followed: see [docs/engineering-standards.md](docs/engineering-standards.md). Hi
 
 ## g. How I used AI tools
 
-I used **Claude Code** in VS Code as a pair programmer for most of the code, and kept the decisions with me.
+I used **Claude Code** in VS Code to write and test most of the code. **The design decisions were mine:** I made
+them first, wrote them down as ADRs, and only then asked for code. The AI was not allowed to choose or change
+any of the following: [CLAUDE.md](CLAUDE.md) tells it to respect the ADRs, and that going against one needs a new
+ADR, not just a code change.
 
-- **Instructions first.** [CLAUDE.md](CLAUDE.md) sets the rules it must follow here: the layer rule, "start
-  simple", no new dependencies without asking, tests never call paid APIs, docs change with the code. The ADRs in
-  [docs/decisions/](docs/decisions/README.md) are where I wrote down choices before asking for code.
-- **Small steps, reviewed.** One feature at a time: it proposed, I reviewed the diff, it ran ruff, mypy, pytest,
-  oxlint, tsc and Vitest, and I committed. I asked it to report real test output rather than a summary.
-- **Where I corrected it:**
-  - A few-shot example added to the answer prompt leaked into real answers ("The team chose the blue logo"), so
-    I kept the original prompt.
-  - `LOG_LEVEL` was read from config but never applied, so INFO logs were silently dropped; found while
-    adding query traces.
-  - The docs said chunks were ~400 tokens while the chunker uses 150; I made the docs match the code.
-  - On deployment it assumed the default Render URLs; they were taken by other apps, and checking the live
-    build showed the frontend calling someone else's API.
-- **What worked well:** writing tests and fakes, refactors across many files (splitting the outcome
-  repository), and checking the live deployment end to end.
-- **What I kept for myself:** what to build, the architecture and trade-offs, and judging the eval results.
+### Decisions I made myself, and their trade-offs
+
+| Area | My decision | Trade-off I accepted | Record |
+|---|---|---|---|
+| **Chunk size** | Speaker-turn windows of ~150 tokens (about one question and its answer), 1-utterance overlap, a context header with meeting, speakers and time | Small chunks make citations precise but carry less context; the overlap keeps a question next to its answer, the header lets "what did Chen say in the beta sync" match | [ADR 0001](docs/decisions/0001-chunking-strategy.md) |
+| **Embedding model** | `bge-small-en-v1.5`, 384 dimensions, run locally with fastembed | Free, offline, fast on CPU and fits a 512 MB server, but weaker than large paid models (OpenAI, Voyage) or bge-m3; transcript text never leaves the server for embedding | [ADR 0002](docs/decisions/0002-embedding-model.md) |
+| **Vector database** | Postgres + pgvector (HNSW) in the same database as everything else | One system to run, citations are joins, deletes cascade; a dedicated vector DB (Pinecone, Qdrant, Chroma) would scale further but adds a second store to keep in sync | [ADR 0003](docs/decisions/0003-vector-store.md) |
+| **Retrieval** | Hybrid: vector + full-text, merged with Reciprocal Rank Fusion (k = 60), top 5–8 | Vector search alone misses names and IDs like "JIRA-142"; RRF needs no weight tuning. No reranker until precision says it is needed | [ADR 0004](docs/decisions/0004-hybrid-retrieval-rrf.md) |
+| **Architecture** | Layers `api → services → {ingestion, retrieval, ai, db} → domain`, services depend on interfaces, no LangChain/LlamaIndex, decisions and action items extracted once at upload | More code written by hand, but every step is visible, typed and testable with fakes | [ADR 0008](docs/decisions/0008-tech-stack.md), [0009](docs/decisions/0009-no-orchestration-framework.md), [0006](docs/decisions/0006-outcome-extraction-at-ingest.md) |
+| **Models** | Gemini free tier first, local Ollama model as fallback, all behind one `LLMClient` interface | Free for anyone to run; quality and quota depend on the free tier | [ADR 0010](docs/decisions/0010-free-llms-gemini-with-local-fallback.md) |
+| **Edge cases and guardrails** | Answer only from retrieved lines; say "not covered" instead of guessing; remove citations that point at lines the model was not given; treat transcript text as data, never instructions; reject broken transcripts with line numbers (422), wrong type or size (415/413); a failed processing or summary becomes a visible status that can be retried; never log transcript text at INFO | Strict refusals sometimes decline a question a looser system would answer; I chose a correct refusal over a confident guess | [architecture.md](docs/architecture.md), [api.md](docs/api.md) |
+
+### What the AI did
+
+- **Implementation inside those decisions:** parsers, chunker, repositories, API routes, the React screens,
+  tests and fakes, the eval runner, the deployment files.
+- **Small steps, reviewed by me:** one feature at a time; I read every diff; it ran ruff, mypy, pytest, oxlint,
+  tsc and Vitest and had to show the real output; I committed.
+- **Rules it works under** ([CLAUDE.md](CLAUDE.md)): the layer rule, "start simple", no new dependencies without
+  asking, tests never call paid APIs, docs change with the code.
+
+### Where I caught and corrected it
+
+- A few-shot example it added to the answer prompt leaked into real answers ("The team chose the blue logo"),
+  so I kept the original prompt.
+- `LOG_LEVEL` was read from config but never applied, so INFO logs were silently dropped; found while adding
+  query traces.
+- The docs said chunks were ~400 tokens while the chunker uses 150; I checked the code and made the docs match.
+- On deployment it assumed the default Render URLs; they belonged to other apps, and checking the live build
+  showed the frontend calling someone else's API.
 
 ---
 
