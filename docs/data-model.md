@@ -162,23 +162,25 @@ CREATE TABLE messages (
     UNIQUE (conversation_id, position)            -- also the index for reading a conversation in order
 );
 
--- Observability: one row per answered question
+-- Observability: one row per answered question, saved in the same transaction as the answer
 CREATE TABLE query_traces (
-    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),   -- = trace_id returned to the client
-    message_id     uuid REFERENCES messages(id) ON DELETE SET NULL,
-    question       text NOT NULL,
-    standalone_q   text NOT NULL,                 -- after rewriting follow-ups
+    id             uuid PRIMARY KEY,              -- = trace_id in the `done` event
+    message_id     uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,  -- the answer
+    standalone_q   text NOT NULL,                 -- after rewriting follow-ups (the question is the message before)
     route          text NOT NULL,
-    filters        jsonb NOT NULL,
-    retrieved      jsonb NOT NULL,                -- [{chunk_id, vector_rank, text_rank, rrf_score}]
-    models         jsonb NOT NULL,                -- {"router": "...", "answer": "..."}
-    input_tokens   int NOT NULL,
-    output_tokens  int NOT NULL,
-    cost_usd       numeric(10,6) NOT NULL,
+    filters        jsonb NOT NULL,                -- {"meeting_ids": [...], "speaker": "Bob" | null}
+    retrieved      jsonb NOT NULL,                -- search hits: [{rank, chunk_id, meeting_id, rrf_score}]
+    outcome_lines  int NOT NULL,                  -- lines taken from stored decisions / action items
+    context_lines  int NOT NULL,                  -- every line the answer model was given
+    models         jsonb NOT NULL,                -- {"answer": "gemini-3.5-flash" | "qwen2.5:3b" | null (not called)}
     latency_ms     jsonb NOT NULL,                -- {"route": 210, "retrieve": 35, "generate": 2900, "total": 3180}
-    invalid_citations int NOT NULL DEFAULT 0,     -- guardrail: markers removed
+    answered       boolean NOT NULL,
+    citations      int NOT NULL,                  -- valid citations
+    invalid_citations int NOT NULL,               -- guardrail: markers removed
     created_at     timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX ix_query_traces_message_id ON query_traces (message_id);
+CREATE INDEX ix_query_traces_created_at ON query_traces (created_at);
 ```
 
 ## Design notes
@@ -190,4 +192,7 @@ CREATE TABLE query_traces (
   Add a table when speakers need identity across meetings.
 - **`tsv` is a generated column**, so keyword search can never get out of sync with the text.
 - **`embedding_model` per chunk** makes re-indexing after a model change detectable and safe.
+- **Traces are deleted with their conversation** (`ON DELETE CASCADE`): they hold the rewritten
+  question, so "forget this conversation" has to remove them too. No transcript text is stored in a trace.
+- **Not traced yet:** the router's model, token counts and cost (every model used is free: ADR 0010).
 - **No users table.** Single workspace for now; adding auth means an `owner_id` on `meetings` and `conversations`.

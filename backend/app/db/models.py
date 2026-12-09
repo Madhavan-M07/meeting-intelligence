@@ -198,3 +198,29 @@ class ActionItemRow(_OutcomeColumns, Base):
     due_text: Mapped[str | None] = mapped_column(Text)  # as said: "by Thursday"
     status: Mapped[str] = mapped_column(ACTION_ITEM_STATUS, server_default="open")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class QueryTraceRow(Base):
+    """How one question was answered (observability); see app/domain/trace.py."""
+
+    __tablename__ = "query_traces"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID, primary_key=True)
+    # Forgetting a conversation removes its traces too: they hold the rewritten question.
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        UUID, ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    standalone_q: Mapped[str] = mapped_column(Text)
+    route: Mapped[str] = mapped_column(Text)
+    filters: Mapped[dict[str, Any]] = mapped_column(JSONB)  # {"meeting_ids": [...], "speaker"}
+    retrieved: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)  # [{rank, chunk_id, ...}]
+    outcome_lines: Mapped[int] = mapped_column(Integer)
+    context_lines: Mapped[int] = mapped_column(Integer)
+    models: Mapped[dict[str, Any]] = mapped_column(JSONB)  # {"answer": "gemini-..." | null}
+    latency_ms: Mapped[dict[str, int]] = mapped_column(JSONB)  # {"route", "retrieve", ...}
+    answered: Mapped[bool] = mapped_column(Boolean)
+    citations: Mapped[int] = mapped_column(Integer)
+    invalid_citations: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )

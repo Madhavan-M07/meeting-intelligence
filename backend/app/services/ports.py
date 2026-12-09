@@ -2,7 +2,7 @@
 structurally, so inner layers never import from services.
 """
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from types import TracebackType
 from typing import Any, Protocol
 from uuid import UUID
@@ -27,6 +27,7 @@ from app.domain.meeting import (
 )
 from app.domain.outcomes import MeetingLines, MeetingOutcomes, OutcomeKind
 from app.domain.routing import RoutedQuestion
+from app.domain.trace import QueryTrace
 from app.domain.transcript import HeardAudio, Utterance, UtterancePage
 
 
@@ -104,6 +105,10 @@ class ConversationRepository(Protocol):
     async def delete(self, conversation_id: UUID) -> bool: ...
 
 
+class TraceRepository(Protocol):
+    async def add(self, trace: QueryTrace) -> None: ...
+
+
 class UnitOfWork(Protocol):
     """One transaction: committed when the `async with` block succeeds, rolled back if it raises."""
 
@@ -115,6 +120,9 @@ class UnitOfWork(Protocol):
 
     @property
     def conversations(self) -> ConversationRepository: ...
+
+    @property
+    def traces(self) -> TraceRepository: ...
 
     async def __aenter__(self) -> "UnitOfWork": ...
 
@@ -149,8 +157,15 @@ class LLMClient(Protocol):
         """A reply constrained to the JSON `schema` (routing, extraction)."""
         ...
 
-    def stream_text(self, system: str, messages: Sequence[ChatMessage]) -> AsyncIterator[str]:
-        """The reply as it is generated, piece by piece (answers)."""
+    def stream_text(
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        on_model: Callable[[str], None] | None = None,
+    ) -> AsyncIterator[str]:
+        """The reply as it is generated, piece by piece (answers). `on_model` is told the name of
+        the model that answers, once it starts (for the trace).
+        """
         ...
 
 

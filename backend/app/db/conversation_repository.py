@@ -5,7 +5,7 @@ Methods don't commit: the caller owns the transaction.
 
 from collections.abc import Sequence
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, insert, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -120,12 +120,14 @@ class SqlConversationRepository:
             insert(MessageRow),
             [
                 {
+                    "id": uuid4(),  # both rows need the same keys; the answer's id is known
                     "conversation_id": cid,
                     "position": next_position,
                     "role": Role.USER.value,
                     "content": exchange.question,
                 },
                 {
+                    "id": exchange.answer_id,
                     "conversation_id": cid,
                     "position": next_position + 1,
                     "role": Role.ASSISTANT.value,

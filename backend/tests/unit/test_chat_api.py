@@ -83,7 +83,9 @@ def test_answer_is_streamed_as_sse_events_in_order() -> None:
     assert citation["label"] == "S1"
     assert (citation["speaker"], citation["seq"], citation["start_s"]) == ("Priya", 0, 1.0)
     assert citation["quote"] == "Let's ship on Friday."
-    assert events[4][1] == {"answered": True}
+    done = events[4][1]
+    assert UUID(done.pop("trace_id"))
+    assert done == {"answered": True}
 
 
 def test_nothing_found_is_a_not_answered_stream() -> None:
@@ -91,7 +93,8 @@ def test_nothing_found_is_a_not_answered_stream() -> None:
 
     events = parse_sse(response.text)
     assert events[-2] == ("citations", {"citations": []})
-    assert events[-1] == ("done", {"answered": False})
+    name, done = events[-1]
+    assert (name, done["answered"]) == ("done", False)
 
 
 def test_model_failure_mid_stream_becomes_an_error_event(

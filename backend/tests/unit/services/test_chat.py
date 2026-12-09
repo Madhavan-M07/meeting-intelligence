@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from uuid import UUID
 
@@ -29,6 +29,7 @@ from tests.fakes import (
     FakeMeetingRepository,
     FakeRetriever,
     FakeRouter,
+    FakeTraceRepository,
     FakeUnitOfWork,
 )
 
@@ -142,7 +143,8 @@ async def test_answer_streams_meta_tokens_then_valid_citations_and_done() -> Non
         ("S3", 2, "Priya"),
         ("S1", 0, "Priya"),
     ]
-    assert sent[-1] == Done(answered=True)
+    assert isinstance(sent[-1], Done)
+    assert sent[-1].answered
 
 
 async def test_answer_without_valid_citations_is_not_answered() -> None:
@@ -152,7 +154,8 @@ async def test_answer_without_valid_citations_is_not_answered() -> None:
     sent = await events(service, prepared)
 
     assert sent[-2] == Citations(())
-    assert sent[-1] == Done(answered=False)
+    assert isinstance(sent[-1], Done)
+    assert not sent[-1].answered
 
 
 async def test_nothing_found_answers_not_covered_without_calling_the_model() -> None:
@@ -163,7 +166,8 @@ async def test_nothing_found_answers_not_covered_without_calling_the_model() -> 
     sent = await events(service, prepared)
 
     assert [e for e in sent if isinstance(e, Token)] == [Token(NOT_COVERED_ANSWER)]
-    assert sent[-1] == Done(answered=False)
+    assert isinstance(sent[-1], Done)
+    assert not sent[-1].answered
     assert all(kind != "text" for kind, _, _ in llm.calls)
 
 
@@ -340,3 +344,65 @@ def test_merged_lines_keep_each_line_once_in_transcript_order_and_relabel() -> N
         ("S2", first, 5),
         ("S3", second, 1),
     ]
+
+
+# --- query traces --------------------------------------------------------------------------------
+
+
+def ticking(*readings: float) -> Callable[[], float]:
+    """A clock that returns the given readings in order (seconds)."""
+    values = iter(readings)
+    return lambda: next(values)
+
+
+async def test_every_answer_saves_a_trace_with_its_id_in_done() -> None:
+    repository = FakeMeetingRepository()
+    meeting_id = await ready_meeting(repository)
+    conversations, traces = FakeConversationRepository(), FakeTraceRepository()
+    uow = FakeUnitOfWork(repository, conversations=conversations, traces=traces)
+    service = ChatService(
+        repository,
+        conversations,
+        FakeRetriever([hit(meeting_id, 0, 1)]),
+        FakeRouter(RoutedQuestion(Route.SPEAKER_SPECIFIC, "Bob", "What did Bob say?")),
+        FakeLLMClient(text_pieces=["Two more days [S2] [S7]."]),
+        lambda: uow,
+        clock=ticking(0.0, 0.2, 0.25, 0.3, 1.3),
+    )
+
+    sent = await events(service, await service.prepare("And Bob?"))
+
+    [trace] = traces.traces
+    done = sent[-1]
+    assert isinstance(done, Done)
+    assert done.trace_id == trace.id
+    assert trace.message_id == conversations.exchanges[-1].answer_id
+    assert (trace.route, trace.speaker, trace.standalone_question) == (
+        Route.SPEAKER_SPECIFIC,
+        "Bob",
+        "What did Bob say?",
+    )
+    assert [(r.chunk_id, r.meeting_id) for r in trace.retrieved] == [(uuid_for(0, 1), meeting_id)]
+    assert (trace.outcome_lines, trace.context_lines) == (0, 2)
+    assert trace.answer_model == "fake-llm"
+    assert trace.latency_ms == {"route": 200, "retrieve": 50, "generate": 1000, "total": 1300}
+    assert (trace.answered, trace.citations, trace.invalid_citations) == (
+        True,
+        1,
+        1,
+    )  # [S7] unknown
+
+
+async def test_a_trace_records_that_no_model_was_called_when_nothing_was_found() -> None:
+    repository = FakeMeetingRepository()
+    await ready_meeting(repository)
+    conversations, traces = FakeConversationRepository(), FakeTraceRepository()
+    uow = FakeUnitOfWork(repository, conversations=conversations, traces=traces)
+    service = ChatService(
+        repository, conversations, FakeRetriever([]), FakeRouter(None), FakeLLMClient(), lambda: uow
+    )
+
+    await events(service, await service.prepare("Pricing?"))
+
+    [trace] = traces.traces
+    assert (trace.answer_model, trace.answered, trace.retrieved) == (None, False, ())

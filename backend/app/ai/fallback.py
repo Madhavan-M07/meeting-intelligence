@@ -64,14 +64,22 @@ class FallbackLLMClient:
                 self._failed(index, client, error)
         raise DependencyUnavailableError("llm")
 
-    async def stream_text(self, system: str, messages: Sequence[ChatMessage]) -> AsyncIterator[str]:
+    async def stream_text(
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        on_model: Callable[[str], None] | None = None,
+    ) -> AsyncIterator[str]:
         """Falls back only if a model fails before sending any text: switching models halfway
-        would glue two different answers together.
+        would glue two different answers together. `on_model` hears the answering model's name
+        when its first text arrives.
         """
         for index, client in self._available():
             started = False
             try:
                 async for text in client.stream_text(system, messages):
+                    if not started and on_model is not None:
+                        on_model(client.model_name)
                     started = True
                     yield text
                 return

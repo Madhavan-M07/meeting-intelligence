@@ -229,11 +229,12 @@ event: citations
 data: {"citations":[{"label":"S2","meeting_id":"3f1c…","meeting_title":"Beta launch sync","seq":121,"speaker":"Bob","start_s":747.1,"quote":"Agreed, but QA needs two more days."}]}
 
 event: done
-data: {"answered":true}
+data: {"answered":true,"trace_id":"6f0c…"}
 ```
 `history_used` is how many earlier messages the models were given. The question and its answer (with citations)
 are saved just before `done`, so after `done` the conversation can be continued. Nothing is saved if the answer
-fails or the client disconnects mid-stream.
+fails or the client disconnects mid-stream. `trace_id` identifies the query trace saved with the answer
+(route, search hits, model, latency per stage, citation counts; see data-model.md, `query_traces`).
 
 On failure (e.g. no model reachable: `503`), an `error` event carries a Problem Details object and the stream
 ends. Failures before streaming starts (validation, unknown conversation) are normal HTTP error responses.

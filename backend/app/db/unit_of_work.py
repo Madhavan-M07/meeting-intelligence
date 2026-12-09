@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.chunk_repository import SqlChunkRepository
 from app.db.conversation_repository import SqlConversationRepository
 from app.db.meeting_repository import SqlMeetingRepository
+from app.db.trace_repository import SqlTraceRepository
 
 
 class SqlUnitOfWork:
@@ -16,6 +17,7 @@ class SqlUnitOfWork:
         self._meetings: SqlMeetingRepository | None = None
         self._chunks: SqlChunkRepository | None = None
         self._conversations: SqlConversationRepository | None = None
+        self._traces: SqlTraceRepository | None = None
 
     @property
     def meetings(self) -> SqlMeetingRepository:
@@ -32,11 +34,17 @@ class SqlUnitOfWork:
         assert self._conversations is not None, "use inside `async with`"
         return self._conversations
 
+    @property
+    def traces(self) -> SqlTraceRepository:
+        assert self._traces is not None, "use inside `async with`"
+        return self._traces
+
     async def __aenter__(self) -> "SqlUnitOfWork":
         self._session = self._session_factory()
         self._meetings = SqlMeetingRepository(self._session)
         self._chunks = SqlChunkRepository(self._session)
         self._conversations = SqlConversationRepository(self._session)
+        self._traces = SqlTraceRepository(self._session)
         return self
 
     async def __aexit__(

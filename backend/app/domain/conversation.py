@@ -1,8 +1,8 @@
 """Saved conversations: the assistant's episodic memory (what was asked, and what it answered)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.domain.answer import Citation
 from app.domain.chat import ChatMessage, Role
@@ -61,3 +61,4 @@ class Exchange:
     answer: str
     citations: tuple[Citation, ...]
     answered: bool
+    answer_id: UUID = field(default_factory=uuid4)  # the saved answer message; traces refer to it

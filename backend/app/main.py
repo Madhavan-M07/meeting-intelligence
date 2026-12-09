@@ -22,6 +22,7 @@ from app.api.routes import chat, conversations, health, meetings, transcriptions
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory
 from app.db.unit_of_work import SqlUnitOfWork
+from app.observability.log_setup import configure_logging
 from app.services.ports import Embedder, LLMClient, Transcriber, UnitOfWork
 from app.services.processing import MeetingProcessor
 
@@ -36,6 +37,7 @@ def create_app(
 ) -> FastAPI:
     """`embedder`, `llm` and `transcriber` are for tests; by default built from settings."""
     settings = settings or get_settings()
+    configure_logging(settings.log_level)
     engine = create_engine(settings.database_url)  # lazy: connects on first use
     owned_llm: FallbackLLMClient | None = None
     if llm is None:

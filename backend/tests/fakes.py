@@ -1,7 +1,7 @@
 """In-memory fakes for the service interfaces in app/services/ports.py. No database, no network."""
 
 import zlib
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import TracebackType
@@ -38,6 +38,7 @@ from app.domain.outcomes import (
     OutcomeSource,
 )
 from app.domain.routing import Route, RoutedQuestion
+from app.domain.trace import QueryTrace
 from app.domain.transcript import AudioSegment, HeardAudio, Transcript, Utterance, UtterancePage
 
 
@@ -257,6 +258,7 @@ class FakeConversationRepository:
     def __init__(self) -> None:
         self.conversations: dict[UUID, Conversation] = {}
         self.messages: dict[UUID, list[StoredMessage]] = {}
+        self.exchanges: list[Exchange] = []  # as saved, in order
 
     async def get(self, conversation_id: UUID) -> Conversation | None:
         conversation = self.conversations.get(conversation_id)
@@ -292,6 +294,7 @@ class FakeConversationRepository:
         )
 
     async def save_exchange(self, exchange: Exchange) -> None:
+        self.exchanges.append(exchange)
         now = datetime.now(UTC)
         cid = exchange.conversation_id
         if exchange.is_new_conversation:
@@ -313,6 +316,16 @@ class FakeConversationRepository:
         return self.conversations.pop(conversation_id, None) is not None
 
 
+class FakeTraceRepository:
+    """Keeps added traces in a list."""
+
+    def __init__(self) -> None:
+        self.traces: list[QueryTrace] = []
+
+    async def add(self, trace: QueryTrace) -> None:
+        self.traces.append(trace)
+
+
 class FakeUnitOfWork:
     """Shares one set of fake repositories; counts commits and rollbacks."""
 
@@ -321,10 +334,12 @@ class FakeUnitOfWork:
         meetings: FakeMeetingRepository,
         chunks: FakeChunkRepository | None = None,
         conversations: FakeConversationRepository | None = None,
+        traces: FakeTraceRepository | None = None,
     ) -> None:
         self._meetings = meetings
         self._chunks = chunks or FakeChunkRepository()
         self._conversations = conversations or FakeConversationRepository()
+        self._traces = traces if traces is not None else FakeTraceRepository()
         self.commits = 0
         self.rollbacks = 0
 
@@ -339,6 +354,10 @@ class FakeUnitOfWork:
     @property
     def conversations(self) -> FakeConversationRepository:
         return self._conversations
+
+    @property
+    def traces(self) -> FakeTraceRepository:
+        return self._traces
 
     async def __aenter__(self) -> "FakeUnitOfWork":
         return self
@@ -414,10 +433,17 @@ class FakeLLMClient:
             raise DependencyUnavailableError("llm")
         return self.json_reply
 
-    async def stream_text(self, system: str, messages: Sequence[ChatMessage]) -> AsyncIterator[str]:
+    async def stream_text(
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        on_model: Callable[[str], None] | None = None,
+    ) -> AsyncIterator[str]:
         self.calls.append(("text", system, list(messages)))
         if self.fail:
             raise DependencyUnavailableError("llm")
+        if on_model is not None:
+            on_model(self.model_name)
         for piece in self.text_pieces:
             yield piece
 

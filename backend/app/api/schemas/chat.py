@@ -92,7 +92,8 @@ class CitationsEvent(BaseModel):
 
 class DoneEvent(BaseModel):
     answered: bool
+    trace_id: UUID  # the query trace of this answer: quote it when reporting a bad answer
 
     @classmethod
     def from_event(cls, event: Done) -> "DoneEvent":
-        return cls(answered=event.answered)
+        return cls(answered=event.answered, trace_id=event.trace_id)
