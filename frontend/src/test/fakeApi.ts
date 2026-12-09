@@ -54,6 +54,26 @@ export const sampleMeeting: MeetingDetail = {
     { name: 'Priya', talk_time_s: 1000, talk_time_pct: 55.6, utterance_count: 10 },
     { name: 'Bob', talk_time_s: 800, talk_time_pct: 44.4, utterance_count: 8 },
   ],
+  decision_count: 1,
+  open_action_item_count: 1,
+  decisions: [
+    {
+      id: 'd1',
+      text: 'Ship the beta on Friday if QA signs off',
+      made_by: ['Priya', 'Bob'],
+      sources: [{ seq: 0, speaker: 'Priya', start_s: 0 }],
+    },
+  ],
+  action_items: [
+    {
+      id: 'a1',
+      task: 'Finish QA',
+      owner: 'Bob',
+      due_text: 'two more days',
+      status: 'open',
+      sources: [{ seq: 1, speaker: 'Bob', start_s: 5 }],
+    },
+  ],
   created_at: '2026-12-08T10:00:00Z',
 }
 

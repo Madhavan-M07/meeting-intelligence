@@ -1,4 +1,4 @@
-/** The questions behind each card while outcome extraction (milestone D) is not stored yet. */
+/** Questions for the overview cards' Ask AI buttons and the chat's suggestions. */
 export const OUTCOME_QUESTIONS = {
   summary: 'Summarize this meeting in a few sentences.',
   decisions: 'What decisions were made in this meeting?',

@@ -65,6 +65,7 @@ function MeetingView({ meetingId }: { meetingId: string }) {
         meeting={data}
         onAsk={(question) => void chat.ask(question)}
         canAsk={ready && !chat.busy}
+        onSelectLine={selectLine}
       />
       <div className="meeting-grid">
         <TranscriptView meetingId={meetingId} activeSeq={activeSeq} onSelectLine={selectLine} />

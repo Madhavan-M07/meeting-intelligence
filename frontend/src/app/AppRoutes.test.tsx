@@ -94,6 +94,22 @@ describe('AppRoutes', () => {
     expect(await screen.findByText(sampleLines[1]?.text ?? '')).toBeInTheDocument()
   })
 
+  it('lists stored decisions and action items, each linked to its transcript line', async () => {
+    renderAt('/meetings/m1')
+    await screen.findByText(sampleLines[1]?.text ?? '')
+
+    const decisions = screen.getByRole('list', { name: 'Decisions' })
+    expect(within(decisions).getByText('Ship the beta on Friday if QA signs off')).toBeVisible()
+    const items = screen.getByRole('list', { name: 'Action items' })
+    expect(within(items).getByText('Finish QA')).toBeVisible()
+    expect(within(items).getByText('two more days')).toBeVisible()
+
+    await userEvent.click(
+      within(items).getByRole('button', { name: "Show Bob's line at 00:00:05" }),
+    )
+    expect(document.querySelector('[data-seq="1"]')).toHaveClass('is-active')
+  })
+
   it('says when a meeting does not exist', async () => {
     renderAt('/meetings/missing')
 

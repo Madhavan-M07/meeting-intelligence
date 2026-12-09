@@ -73,7 +73,8 @@ export interface paths {
         };
         /**
          * Get Meeting
-         * @description One meeting with status, summary and talk time per speaker. Polled while processing.
+         * @description One meeting with status, summary, talk time per speaker, decisions and action items.
+         *     Polled while processing.
          */
         get: operations["get_meeting_api_v1_meetings__meeting_id__get"];
         put?: never;
@@ -215,6 +216,28 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActionItemResponse */
+        ActionItemResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Task */
+            task: string;
+            /** Owner */
+            owner: string | null;
+            /** Due Text */
+            due_text: string | null;
+            status: components["schemas"]["ActionItemStatus"];
+            /** Sources */
+            sources: components["schemas"]["OutcomeSourceResponse"][];
+        };
+        /**
+         * ActionItemStatus
+         * @enum {string}
+         */
+        ActionItemStatus: "open" | "done" | "dismissed";
         /** Body_transcribe_audio_api_v1_transcriptions_post */
         Body_transcribe_audio_api_v1_transcriptions_post: {
             /**
@@ -329,6 +352,20 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** DecisionResponse */
+        DecisionResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Made By */
+            made_by: string[];
+            /** Sources */
+            sources: components["schemas"]["OutcomeSourceResponse"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -367,6 +404,14 @@ export interface components {
             topics: string[];
             /** Speakers */
             speakers: components["schemas"]["SpeakerStatsResponse"][];
+            /** Decision Count */
+            decision_count: number;
+            /** Open Action Item Count */
+            open_action_item_count: number;
+            /** Decisions */
+            decisions: components["schemas"]["DecisionResponse"][];
+            /** Action Items */
+            action_items: components["schemas"]["ActionItemResponse"][];
             /**
              * Created At
              * Format: date-time
@@ -428,6 +473,18 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * OutcomeSourceResponse
+         * @description A transcript line an outcome cites; open it with GET /meetings/{id}/utterances?from_seq=.
+         */
+        OutcomeSourceResponse: {
+            /** Seq */
+            seq: number;
+            /** Speaker */
+            speaker: string;
+            /** Start S */
+            start_s: number;
         };
         /** ReadinessResponse */
         ReadinessResponse: {

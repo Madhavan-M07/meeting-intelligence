@@ -4,6 +4,7 @@ import { Card } from '../../components/Card'
 import { Icon } from '../../components/Icon'
 import { formatDuration } from '../../lib/format'
 import { speakerColor } from '../../lib/speakers'
+import { ActionItemList, DecisionList } from './OutcomeLists'
 import { OUTCOME_QUESTIONS } from './questions'
 import './OverviewCards.css'
 
@@ -12,10 +13,14 @@ type OverviewCardsProps = {
   /** Sends a question to the Ask panel. */
   onAsk: (question: string) => void
   canAsk: boolean
+  /** Shows a transcript line, e.g. where a decision was made. */
+  onSelectLine: (seq: number) => void
 }
 
 /** Summary, decisions, action items and speakers, as in the design's overview row. */
-export function OverviewCards({ meeting, onAsk, canAsk }: OverviewCardsProps) {
+export function OverviewCards({ meeting, onAsk, canAsk, onSelectLine }: OverviewCardsProps) {
+  // Outcomes are written in the same pass as the summary (ADR 0006).
+  const extracting = meeting.status !== 'failed' && meeting.summary_status === 'pending'
   return (
     <div className="overview">
       <Card title="Summary" icon="summary">
@@ -37,22 +42,34 @@ export function OverviewCards({ meeting, onAsk, canAsk }: OverviewCardsProps) {
         )}
       </Card>
 
-      <Card title="Decisions" icon="decision">
-        <AskInstead
-          text="Find every decision, each linked to the line where it was made."
-          question={OUTCOME_QUESTIONS.decisions}
-          onAsk={onAsk}
-          canAsk={canAsk}
-        />
+      <Card title={countTitle('Decisions', meeting.decision_count)} icon="decision">
+        {meeting.decisions.length > 0 ? (
+          <DecisionList decisions={meeting.decisions} onSelectLine={onSelectLine} />
+        ) : extracting ? (
+          <p className="muted">Found by AI together with the summary.</p>
+        ) : (
+          <AskInstead
+            text="No decisions stored for this meeting. Ask AI to look through the transcript."
+            question={OUTCOME_QUESTIONS.decisions}
+            onAsk={onAsk}
+            canAsk={canAsk}
+          />
+        )}
       </Card>
 
-      <Card title="Action items" icon="task">
-        <AskInstead
-          text="List tasks with their owner and due date, each linked to its source."
-          question={OUTCOME_QUESTIONS.actionItems}
-          onAsk={onAsk}
-          canAsk={canAsk}
-        />
+      <Card title={countTitle('Action items', meeting.open_action_item_count)} icon="task">
+        {meeting.action_items.length > 0 ? (
+          <ActionItemList items={meeting.action_items} onSelectLine={onSelectLine} />
+        ) : extracting ? (
+          <p className="muted">Found by AI together with the summary.</p>
+        ) : (
+          <AskInstead
+            text="No action items stored for this meeting. Ask AI to look through the transcript."
+            question={OUTCOME_QUESTIONS.actionItems}
+            onAsk={onAsk}
+            canAsk={canAsk}
+          />
+        )}
       </Card>
 
       <Card title="Speakers" icon="users">
@@ -105,6 +122,10 @@ export function OverviewCards({ meeting, onAsk, canAsk }: OverviewCardsProps) {
       )}
     </div>
   )
+}
+
+function countTitle(title: string, count: number): string {
+  return count > 0 ? `${title} · ${count}` : title
 }
 
 type AskInsteadProps = {
