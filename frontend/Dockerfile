@@ -1,5 +1,5 @@
 # Development image: Vite dev server with hot reload.
-# A production image (static build served by nginx) comes with deployment work.
+# Production is a static build (`npm run build`), served by a static host: see docs/deployment.md.
 FROM node:22-alpine
 
 WORKDIR /app

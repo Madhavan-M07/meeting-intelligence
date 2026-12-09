@@ -36,7 +36,12 @@ export type ConversationListResponse = Schemas['ConversationListResponse']
 export type ConversationDetail = Schemas['ConversationDetailResponse']
 export type StoredMessage = Schemas['MessageOut']
 
-const API = '/api/v1'
+/**
+ * Where the backend is. Empty (the default): the same origin, as in development, where Vite proxies
+ * /api and /health to it. Set VITE_API_BASE_URL at build time when the backend has its own domain.
+ */
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+const API = `${BASE_URL}/api/v1`
 
 // ── Errors ───────────────────────────────────────────────────────────────────────
 
@@ -121,7 +126,7 @@ function queryString(query: Query | undefined): string {
 // ── Backend: health and meetings (docs/api.md, sections 1-4) ───────────────────────
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  return sendJson('/health', { signal })
+  return sendJson(`${BASE_URL}/health`, { signal })
 }
 
 export type UploadInput = { file: File; title?: string; meetingDate?: string }
