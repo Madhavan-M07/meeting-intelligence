@@ -54,6 +54,7 @@ meeting-intelligence/
 │   │   ├── ai/               # LLMClient, Embedder, router, prompts/, guardrails
 │   │   ├── db/               # ORM models, repositories, migrations
 │   │   └── observability/    # structured logs, per-query traces
+│   ├── evals/                # labelled eval set (data/), judge prompt, runner
 │   └── tests/ (unit/, integration/)
 ├── frontend/src/
 │   ├── app/                  # shell, routing, providers
@@ -61,7 +62,6 @@ meeting-intelligence/
 │   ├── features/             # meetings/, transcript/, chat/, outcomes/
 │   ├── components/           # shared presentational UI
 │   └── lib/                  # pure helpers
-├── evals/                    # labelled eval set + runner
 ├── data/sample-transcripts/
 ├── docs/                     # architecture, api, standards, decisions/, screenshots/
 ├── docker-compose.yml
@@ -100,7 +100,8 @@ cd backend && uv run pytest                # integration tests need: docker comp
 cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 cd backend && uv run alembic upgrade head
 cd backend && uv run alembic revision -m "..."   # new migration in app/db/migrations/versions/
-cd backend && uv run python -m evals.run  # real models, costs money, prints metrics table
+cd backend && uv run python -m evals.run --retrieval-only  # search metrics only, no model calls
+cd backend && uv run python -m evals.run  # real models (free-tier quota), prints metrics table; --help for options
 cd frontend && npm test && npm run lint && npm run typecheck
 cd frontend && npm run format            # prettier
 cd frontend && npm run build             # production build

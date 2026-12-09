@@ -22,7 +22,7 @@ dist-ssr/
 npm-debug.log*
 
 # ── Evals: generated run output (the labelled eval set itself IS committed) ──
-evals/results/
+backend/evals/results/
 
 # ── Local data / uploads / model caches ─────────────────
 .cache/
