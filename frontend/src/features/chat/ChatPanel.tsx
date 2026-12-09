@@ -2,7 +2,9 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
@@ -52,6 +54,14 @@ export function ChatPanel({
   const [draft, setDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const last = chat.turns.at(-1)
+
+  // Pages pass a new handler on every render. Turns get one that never changes, so finished
+  // answers skip re-rendering while a new answer streams in or while the user types.
+  const onCitationRef = useRef(onCitation)
+  useLayoutEffect(() => {
+    onCitationRef.current = onCitation
+  })
+  const openCitation = useCallback((citation: Citation) => onCitationRef.current(citation), [])
 
   // Follow the answer as it streams in.
   useEffect(() => {
@@ -136,7 +146,7 @@ export function ChatPanel({
               turn={turn}
               isLast={index === chat.turns.length - 1}
               onRetry={chat.retry}
-              onCitation={onCitation}
+              onCitation={openCitation}
               showMeetingTitles={showMeetingTitles}
             />
           ))

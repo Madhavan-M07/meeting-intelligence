@@ -1,3 +1,5 @@
+import { memo } from 'react'
+
 import type { Citation, Route } from '../../api/client'
 import { Avatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
@@ -23,8 +25,11 @@ type ChatTurnViewProps = {
   showMeetingTitles?: boolean
 }
 
-/** One question and its answer: streamed text with citation chips, sources, and states. */
-export function ChatTurnView({
+/**
+ * One question and its answer: streamed text with citation chips, sources, and states.
+ * Memoised: a finished turn keeps the same object, so it is not redrawn for each new token.
+ */
+export const ChatTurnView = memo(function ChatTurnView({
   turn,
   isLast = false,
   onRetry,
@@ -130,7 +135,7 @@ export function ChatTurnView({
       </div>
     </article>
   )
-}
+})
 
 function CitationChip({
   citation,
