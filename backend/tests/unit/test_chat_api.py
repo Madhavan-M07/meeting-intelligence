@@ -41,6 +41,7 @@ def client_for(llm: FakeLLMClient, found: bool = True) -> TestClient:
     uow = FakeUnitOfWork(repository, conversations=conversations)
     service = ChatService(
         repository,
+        uow.outcomes,
         conversations,
         FakeRetriever(hits if found else []),
         FakeRouter(),

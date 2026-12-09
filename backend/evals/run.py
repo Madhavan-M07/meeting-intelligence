@@ -280,6 +280,7 @@ async def _ask(
     async with unit_of_work() as uow:
         chat = ChatService(
             meetings=uow.meetings,
+            outcomes=uow.outcomes,
             conversations=uow.conversations,
             retriever=HybridRetriever(uow.chunks, embedder),
             router=QuestionRouter(llm),
@@ -375,7 +376,7 @@ async def evaluate_extraction(
     stored = {}
     for key, meeting_id in ids.items():
         async with unit_of_work() as uow:
-            stored[key] = await uow.meetings.outcomes(meeting_id)
+            stored[key] = await uow.outcomes.for_meeting(meeting_id)
 
     def seqs(sources: Sequence[OutcomeSource]) -> frozenset[int]:
         return frozenset(source.seq for source in sources)

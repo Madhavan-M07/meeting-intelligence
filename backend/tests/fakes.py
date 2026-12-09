@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID, uuid4
 
 from app.domain.chat import ChatMessage, Role
@@ -34,6 +34,8 @@ from app.domain.outcomes import (
     Decision,
     MeetingLines,
     MeetingOutcomes,
+    NewActionItem,
+    NewDecision,
     OutcomeKind,
     OutcomeSource,
 )
@@ -48,7 +50,6 @@ class FakeMeetingRepository:
         self.added: list[NewMeeting] = []
         self.transcripts: dict[UUID, Transcript] = {}
         self.summary_versions: dict[UUID, str] = {}
-        self.saved_outcomes: dict[UUID, MeetingSummary] = {}
 
     async def add(self, new: NewMeeting) -> Meeting:
         now = datetime.now(UTC)
@@ -137,64 +138,12 @@ class FakeMeetingRepository:
 
     async def save_summary(self, meeting_id: UUID, summary: MeetingSummary, version: str) -> None:
         self.summary_versions[meeting_id] = version
-        self.saved_outcomes[meeting_id] = summary
         self.meetings[meeting_id] = replace(
             self.meetings[meeting_id],
             summary=summary.text,
             topics=summary.topics,
             summary_status=SummaryStatus.READY,
         )
-
-    async def outcomes(self, meeting_id: UUID) -> MeetingOutcomes:
-        saved = self.saved_outcomes.get(meeting_id)
-        if saved is None:
-            return MeetingOutcomes()
-        lines = {u.seq: u for u in self.transcripts[meeting_id].utterances}
-
-        def sources(seqs: Sequence[int]) -> tuple[OutcomeSource, ...]:
-            return tuple(OutcomeSource(s, lines[s].speaker, lines[s].start_s) for s in seqs)
-
-        return MeetingOutcomes(
-            decisions=tuple(
-                Decision(uuid4(), d.text, d.made_by, sources(d.source_seqs))
-                for d in saved.decisions
-            ),
-            action_items=tuple(
-                ActionItem(
-                    uuid4(),
-                    a.task,
-                    a.owner,
-                    a.due_text,
-                    ActionItemStatus.OPEN,
-                    sources(a.source_seqs),
-                )
-                for a in saved.action_items
-            ),
-        )
-
-    async def outcome_lines(
-        self, kind: OutcomeKind, meeting_ids: Sequence[UUID] = (), person: str | None = None
-    ) -> tuple[MeetingLines, ...]:
-        groups = []
-        for meeting_id, saved in self.saved_outcomes.items():
-            meeting = self.meetings[meeting_id]
-            if meeting.status is not MeetingStatus.READY or (
-                meeting_ids and meeting_id not in meeting_ids
-            ):
-                continue
-            if kind is OutcomeKind.DECISIONS:
-                cited = [
-                    d.source_seqs for d in saved.decisions if not person or person in d.made_by
-                ]
-            else:
-                cited = [
-                    a.source_seqs for a in saved.action_items if not person or a.owner == person
-                ]
-            seqs = {seq for item in cited for seq in item}
-            if seqs:
-                lines = tuple(u for u in self.transcripts[meeting_id].utterances if u.seq in seqs)
-                groups.append(MeetingLines(meeting_id, meeting.title, lines))
-        return tuple(groups)
 
     async def fail_interrupted_summaries(self) -> int:
         interrupted = [
@@ -316,6 +265,80 @@ class FakeConversationRepository:
         return self.conversations.pop(conversation_id, None) is not None
 
 
+class SavedOutcomes(NamedTuple):
+    decisions: tuple[NewDecision, ...]
+    action_items: tuple[NewActionItem, ...]
+
+
+class FakeOutcomeRepository:
+    """Outcomes kept per meeting; reads the transcripts and statuses of the fake meetings."""
+
+    def __init__(self, meetings: FakeMeetingRepository) -> None:
+        self._meetings = meetings
+        self.saved: dict[UUID, SavedOutcomes] = {}
+
+    async def replace_for_meeting(
+        self,
+        meeting_id: UUID,
+        decisions: Sequence[NewDecision],
+        action_items: Sequence[NewActionItem],
+    ) -> None:
+        self.saved[meeting_id] = SavedOutcomes(tuple(decisions), tuple(action_items))
+
+    async def for_meeting(self, meeting_id: UUID) -> MeetingOutcomes:
+        saved = self.saved.get(meeting_id)
+        if saved is None:
+            return MeetingOutcomes()
+        lines = {u.seq: u for u in self._meetings.transcripts[meeting_id].utterances}
+
+        def sources(seqs: Sequence[int]) -> tuple[OutcomeSource, ...]:
+            return tuple(OutcomeSource(s, lines[s].speaker, lines[s].start_s) for s in seqs)
+
+        return MeetingOutcomes(
+            decisions=tuple(
+                Decision(uuid4(), d.text, d.made_by, sources(d.source_seqs))
+                for d in saved.decisions
+            ),
+            action_items=tuple(
+                ActionItem(
+                    uuid4(),
+                    a.task,
+                    a.owner,
+                    a.due_text,
+                    ActionItemStatus.OPEN,
+                    sources(a.source_seqs),
+                )
+                for a in saved.action_items
+            ),
+        )
+
+    async def cited_lines(
+        self, kind: OutcomeKind, meeting_ids: Sequence[UUID] = (), person: str | None = None
+    ) -> tuple[MeetingLines, ...]:
+        groups = []
+        for meeting_id, saved in self.saved.items():
+            meeting = self._meetings.meetings[meeting_id]
+            if meeting.status is not MeetingStatus.READY or (
+                meeting_ids and meeting_id not in meeting_ids
+            ):
+                continue
+            if kind is OutcomeKind.DECISIONS:
+                cited = [
+                    d.source_seqs for d in saved.decisions if not person or person in d.made_by
+                ]
+            else:
+                cited = [
+                    a.source_seqs for a in saved.action_items if not person or a.owner == person
+                ]
+            seqs = {seq for item in cited for seq in item}
+            if seqs:
+                lines = tuple(
+                    u for u in self._meetings.transcripts[meeting_id].utterances if u.seq in seqs
+                )
+                groups.append(MeetingLines(meeting_id, meeting.title, lines))
+        return tuple(groups)
+
+
 class FakeTraceRepository:
     """Keeps added traces in a list."""
 
@@ -340,6 +363,7 @@ class FakeUnitOfWork:
         self._chunks = chunks or FakeChunkRepository()
         self._conversations = conversations or FakeConversationRepository()
         self._traces = traces if traces is not None else FakeTraceRepository()
+        self._outcomes = FakeOutcomeRepository(meetings)
         self.commits = 0
         self.rollbacks = 0
 
@@ -358,6 +382,10 @@ class FakeUnitOfWork:
     @property
     def traces(self) -> FakeTraceRepository:
         return self._traces
+
+    @property
+    def outcomes(self) -> FakeOutcomeRepository:
+        return self._outcomes
 
     async def __aenter__(self) -> "FakeUnitOfWork":
         return self

@@ -3,12 +3,12 @@ from uuid import UUID
 
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_meeting_processor, get_meeting_repository
+from app.api.deps import get_meeting_processor, get_meeting_repository, get_outcome_repository
 from app.config import Settings
-from app.domain.meeting import MeetingStatus, MeetingSummary, SummaryStatus
+from app.domain.meeting import MeetingStatus, SummaryStatus
 from app.domain.outcomes import NewActionItem, NewDecision
 from app.main import create_app
-from tests.fakes import FakeEmbedder, FakeMeetingRepository, FakeProcessor
+from tests.fakes import FakeEmbedder, FakeMeetingRepository, FakeOutcomeRepository, FakeProcessor
 
 VALID = b"[00:00:01] Priya: Let's ship on Friday.\n[00:00:09] Bob: QA needs two more days.\n"
 URL = "/api/v1/meetings"
@@ -18,9 +18,12 @@ def client_with(
     repository: FakeMeetingRepository,
     max_upload_bytes: int = 1024,
     processor: FakeProcessor | None = None,
+    outcomes: FakeOutcomeRepository | None = None,
 ) -> TestClient:
     app = create_app(Settings(app_env="test", max_upload_bytes=max_upload_bytes), FakeEmbedder())
     app.dependency_overrides[get_meeting_repository] = lambda: repository
+    outcome_repository = outcomes or FakeOutcomeRepository(repository)
+    app.dependency_overrides[get_outcome_repository] = lambda: outcome_repository
     app.dependency_overrides[get_meeting_processor] = lambda: processor or FakeProcessor()
     return TestClient(app)
 
@@ -288,15 +291,16 @@ def test_the_list_shows_each_summary_and_its_status() -> None:
 
 def test_meeting_detail_includes_decisions_and_action_items_with_sources() -> None:
     repository = FakeMeetingRepository()
-    client = client_with(repository)
+    outcomes = FakeOutcomeRepository(repository)
+    client = client_with(repository, outcomes=outcomes)
     meeting_id = UUID(client.post(URL, files={"file": ("a.txt", VALID, "text/plain")}).json()["id"])
-    summary = MeetingSummary(
-        "Ship Friday.",
-        (),
-        decisions=(NewDecision("Ship on Friday", ("Priya",), (0,), 1.0),),
-        action_items=(NewActionItem("Finish QA", "Bob", "two more days", (1,), 9.0),),
+    asyncio.run(
+        outcomes.replace_for_meeting(
+            meeting_id,
+            (NewDecision("Ship on Friday", ("Priya",), (0,), 1.0),),
+            (NewActionItem("Finish QA", "Bob", "two more days", (1,), 9.0),),
+        )
     )
-    asyncio.run(repository.save_summary(meeting_id, summary, "summary_v2"))
 
     body = client.get(f"{URL}/{meeting_id}").json()
 

@@ -8,13 +8,11 @@ from dataclasses import replace
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import delete, func, insert, select, tuple_, update
+from sqlalchemy import func, insert, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
-    ActionItemRow,
     ConversationRow,
-    DecisionRow,
     MeetingRow,
     UtteranceRow,
 )
@@ -27,15 +25,6 @@ from app.domain.meeting import (
     NewMeeting,
     SpeakerTalkTime,
     SummaryStatus,
-)
-from app.domain.outcomes import (
-    ActionItem,
-    ActionItemStatus,
-    Decision,
-    MeetingLines,
-    MeetingOutcomes,
-    OutcomeKind,
-    OutcomeSource,
 )
 from app.domain.transcript import SourceFormat, Utterance, UtterancePage
 
@@ -133,7 +122,7 @@ class SqlMeetingRepository:
 
         page, has_more = rows[:limit], len(rows) > limit
         return UtterancePage(
-            items=tuple(_to_utterance(r) for r in page),
+            items=tuple(to_utterance(r) for r in page),
             next_from_seq=page[-1].seq + 1 if has_more else None,
         )
 
@@ -144,7 +133,7 @@ class SqlMeetingRepository:
             .where(UtteranceRow.meeting_id == meeting_id)
             .order_by(UtteranceRow.seq)
         )
-        return tuple(_to_utterance(r) for r in rows)
+        return tuple(to_utterance(r) for r in rows)
 
     async def utterances_between(
         self, meeting_id: UUID, first_seq: int, last_seq: int
@@ -158,7 +147,7 @@ class SqlMeetingRepository:
             )
             .order_by(UtteranceRow.seq)
         )
-        return tuple(_to_utterance(r) for r in rows)
+        return tuple(to_utterance(r) for r in rows)
 
     async def speaker_names(self, meeting_ids: Sequence[UUID] = ()) -> tuple[str, ...]:
         """Distinct speakers of the `ready` meetings (all of them, or only `meeting_ids`), A-Z."""
@@ -207,42 +196,9 @@ class SqlMeetingRepository:
         )
 
     async def save_summary(self, meeting_id: UUID, summary: MeetingSummary, version: str) -> None:
-        """Store the summary, topics, decisions and action items, with the prompt version that
-        wrote them. Outcomes from an earlier run are replaced.
+        """Store the summary and topics, with the prompt version that wrote them. Its decisions and
+        action items are stored by the outcome repository, in the same transaction.
         """
-        await self._session.execute(delete(DecisionRow).where(DecisionRow.meeting_id == meeting_id))
-        await self._session.execute(
-            delete(ActionItemRow).where(ActionItemRow.meeting_id == meeting_id)
-        )
-        if summary.decisions:
-            await self._session.execute(
-                insert(DecisionRow),
-                [
-                    {
-                        "meeting_id": meeting_id,
-                        "text": d.text,
-                        "made_by": list(d.made_by),
-                        "source_seqs": list(d.source_seqs),
-                        "start_s": d.start_s,
-                    }
-                    for d in summary.decisions
-                ],
-            )
-        if summary.action_items:
-            await self._session.execute(
-                insert(ActionItemRow),
-                [
-                    {
-                        "meeting_id": meeting_id,
-                        "task": a.task,
-                        "owner": a.owner,
-                        "due_text": a.due_text,
-                        "source_seqs": list(a.source_seqs),
-                        "start_s": a.start_s,
-                    }
-                    for a in summary.action_items
-                ],
-            )
         await self._session.execute(
             update(MeetingRow)
             .where(MeetingRow.id == meeting_id)
@@ -254,103 +210,6 @@ class SqlMeetingRepository:
                 updated_at=func.now(),
             )
         )
-
-    async def outcomes(self, meeting_id: UUID) -> MeetingOutcomes:
-        """The meeting's decisions and action items in transcript order, each with its source
-        lines (speaker and time).
-        """
-        decisions = (
-            await self._session.scalars(
-                select(DecisionRow)
-                .where(DecisionRow.meeting_id == meeting_id)
-                .order_by(DecisionRow.start_s, DecisionRow.created_at)
-            )
-        ).all()
-        action_items = (
-            await self._session.scalars(
-                select(ActionItemRow)
-                .where(ActionItemRow.meeting_id == meeting_id)
-                .order_by(ActionItemRow.start_s, ActionItemRow.created_at)
-            )
-        ).all()
-        cited = [row.source_seqs for row in decisions] + [row.source_seqs for row in action_items]
-        seqs = {seq for row_seqs in cited for seq in row_seqs}
-        lines = await self._lines_by_seq(meeting_id, seqs)
-        return MeetingOutcomes(
-            decisions=tuple(
-                Decision(
-                    id=row.id,
-                    text=row.text,
-                    made_by=tuple(row.made_by),
-                    sources=_sources(row.source_seqs, lines),
-                )
-                for row in decisions
-            ),
-            action_items=tuple(
-                ActionItem(
-                    id=row.id,
-                    task=row.task,
-                    owner=row.owner,
-                    due_text=row.due_text,
-                    status=ActionItemStatus(row.status),
-                    sources=_sources(row.source_seqs, lines),
-                )
-                for row in action_items
-            ),
-        )
-
-    async def outcome_lines(
-        self, kind: OutcomeKind, meeting_ids: Sequence[UUID] = (), person: str | None = None
-    ) -> tuple[MeetingLines, ...]:
-        """The transcript lines that the stored decisions or action items cite, of `ready`
-        meetings (all of them, or only `meeting_ids`). With `person`, only their outcomes: the
-        owner of an action item, or one of the people who made a decision. Oldest meeting first,
-        lines in transcript order.
-        """
-        cited = await self._cited_seqs(kind, meeting_ids, person)
-        groups: list[MeetingLines] = []
-        for (meeting_id, title), seqs in cited.items():
-            rows = await self._session.scalars(
-                select(UtteranceRow)
-                .where(UtteranceRow.meeting_id == meeting_id, UtteranceRow.seq.in_(seqs))
-                .order_by(UtteranceRow.seq)
-            )
-            groups.append(MeetingLines(meeting_id, title, tuple(_to_utterance(r) for r in rows)))
-        return tuple(groups)
-
-    async def _cited_seqs(
-        self, kind: OutcomeKind, meeting_ids: Sequence[UUID], person: str | None
-    ) -> dict[tuple[UUID, str], set[int]]:
-        if kind is OutcomeKind.DECISIONS:
-            meeting_id_column, seqs_column = DecisionRow.meeting_id, DecisionRow.source_seqs
-            matches_person = DecisionRow.made_by.contains([person])
-        else:
-            meeting_id_column, seqs_column = ActionItemRow.meeting_id, ActionItemRow.source_seqs
-            matches_person = ActionItemRow.owner == person
-        query = (
-            select(meeting_id_column, seqs_column, MeetingRow.title)
-            .join(MeetingRow, MeetingRow.id == meeting_id_column)
-            .where(MeetingRow.status == MeetingStatus.READY.value)
-            .order_by(MeetingRow.meeting_date.asc().nulls_last(), MeetingRow.created_at)
-        )
-        if meeting_ids:
-            query = query.where(meeting_id_column.in_(meeting_ids))
-        if person is not None:
-            query = query.where(matches_person)
-        cited: dict[tuple[UUID, str], set[int]] = {}
-        for meeting_id, seqs, title in await self._session.execute(query):
-            cited.setdefault((meeting_id, title), set()).update(seqs)
-        return cited
-
-    async def _lines_by_seq(self, meeting_id: UUID, seqs: set[int]) -> dict[int, OutcomeSource]:
-        if not seqs:
-            return {}
-        rows = await self._session.execute(
-            select(UtteranceRow.seq, UtteranceRow.speaker, UtteranceRow.start_s).where(
-                UtteranceRow.meeting_id == meeting_id, UtteranceRow.seq.in_(seqs)
-            )
-        )
-        return {seq: OutcomeSource(seq, speaker, start_s) for seq, speaker, start_s in rows}
 
     async def fail_interrupted_summaries(self) -> int:
         """At startup: summaries still `pending` on a ready meeting were being written by a
@@ -398,11 +257,7 @@ class SqlMeetingRepository:
         return {meeting_id: tuple(names) for meeting_id, names in speakers.items()}
 
 
-def _sources(seqs: Sequence[int], lines: dict[int, OutcomeSource]) -> tuple[OutcomeSource, ...]:
-    return tuple(lines[seq] for seq in seqs if seq in lines)
-
-
-def _to_utterance(row: UtteranceRow) -> Utterance:
+def to_utterance(row: UtteranceRow) -> Utterance:
     return Utterance(
         seq=row.seq, speaker=row.speaker, start_s=row.start_s, end_s=row.end_s, text=row.text
     )

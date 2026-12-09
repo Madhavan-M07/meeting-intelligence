@@ -11,12 +11,13 @@ from app.domain.meeting import (
     speaker_stats,
 )
 from app.domain.transcript import UtterancePage
-from app.services.ports import MeetingRepository
+from app.services.ports import MeetingRepository, OutcomeRepository
 
 
 class MeetingService:
-    def __init__(self, meetings: MeetingRepository) -> None:
+    def __init__(self, meetings: MeetingRepository, outcomes: OutcomeRepository) -> None:
         self._meetings = meetings
+        self._outcomes = outcomes
 
     async def list_meetings(
         self, limit: int, cursor: str | None = None, title_query: str | None = None
@@ -33,7 +34,7 @@ class MeetingService:
         if meeting is None:
             raise MeetingNotFoundError(meeting_id)
         talk = await self._meetings.talk_time(meeting_id)
-        outcomes = await self._meetings.outcomes(meeting_id)
+        outcomes = await self._outcomes.for_meeting(meeting_id)
         return MeetingDetail(meeting=meeting, speakers=speaker_stats(talk), outcomes=outcomes)
 
     async def list_utterances(

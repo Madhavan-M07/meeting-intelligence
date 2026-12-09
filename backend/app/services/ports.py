@@ -25,7 +25,13 @@ from app.domain.meeting import (
     SpeakerTalkTime,
     SummaryStatus,
 )
-from app.domain.outcomes import MeetingLines, MeetingOutcomes, OutcomeKind
+from app.domain.outcomes import (
+    MeetingLines,
+    MeetingOutcomes,
+    NewActionItem,
+    NewDecision,
+    OutcomeKind,
+)
 from app.domain.routing import RoutedQuestion
 from app.domain.trace import QueryTrace
 from app.domain.transcript import HeardAudio, Utterance, UtterancePage
@@ -64,13 +70,24 @@ class MeetingRepository(Protocol):
         self, meeting_id: UUID, summary: MeetingSummary, version: str
     ) -> None: ...
 
-    async def outcomes(self, meeting_id: UUID) -> MeetingOutcomes: ...
+    async def fail_interrupted_summaries(self) -> int: ...
 
-    async def outcome_lines(
+
+class OutcomeRepository(Protocol):
+    """Decisions and action items, each citing its source lines (ADR 0006)."""
+
+    async def replace_for_meeting(
+        self,
+        meeting_id: UUID,
+        decisions: Sequence[NewDecision],
+        action_items: Sequence[NewActionItem],
+    ) -> None: ...
+
+    async def for_meeting(self, meeting_id: UUID) -> MeetingOutcomes: ...
+
+    async def cited_lines(
         self, kind: OutcomeKind, meeting_ids: Sequence[UUID] = (), person: str | None = None
     ) -> tuple[MeetingLines, ...]: ...
-
-    async def fail_interrupted_summaries(self) -> int: ...
 
 
 class ChunkRepository(Protocol):
@@ -120,6 +137,9 @@ class UnitOfWork(Protocol):
 
     @property
     def conversations(self) -> ConversationRepository: ...
+
+    @property
+    def outcomes(self) -> OutcomeRepository: ...
 
     @property
     def traces(self) -> TraceRepository: ...

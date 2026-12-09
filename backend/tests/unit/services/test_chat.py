@@ -5,7 +5,6 @@ from uuid import UUID
 import pytest
 
 from app.ai.answering import NOT_COVERED_ANSWER
-from app.domain.answer import ContextLine
 from app.domain.chat import ChatMessage, Role
 from app.domain.chunk import ChunkHit
 from app.domain.errors import ConversationNotFoundError, DependencyUnavailableError
@@ -21,7 +20,6 @@ from app.services.chat import (
     Meta,
     PreparedAnswer,
     Token,
-    merge_lines,
 )
 from tests.fakes import (
     FakeConversationRepository,
@@ -78,7 +76,13 @@ async def setup(
     conversations = conversations if conversations is not None else FakeConversationRepository()
     uow = FakeUnitOfWork(repository, conversations=conversations)
     service = ChatService(
-        repository, conversations, retriever, router, llm or FakeLLMClient(), lambda: uow
+        repository,
+        uow.outcomes,
+        conversations,
+        retriever,
+        router,
+        llm or FakeLLMClient(),
+        lambda: uow,
     )
     return service, retriever, router, meeting_id
 
@@ -272,14 +276,16 @@ async def outcome_setup(
 ) -> tuple[ChatService, FakeRetriever]:
     repository = FakeMeetingRepository()
     meeting_id = await ready_meeting(repository)
-    if save:
-        await repository.save_summary(meeting_id, OUTCOMES, "summary_v2")
     retriever = FakeRetriever([hit(meeting_id, 0, 0)])
     conversations = FakeConversationRepository()
     uow = FakeUnitOfWork(repository, conversations=conversations)
+    if save:
+        await uow.outcomes.replace_for_meeting(
+            meeting_id, OUTCOMES.decisions, OUTCOMES.action_items
+        )
     router = FakeRouter(RoutedQuestion(route, speaker, "question"))
     service = ChatService(
-        repository, conversations, retriever, router, FakeLLMClient(), lambda: uow
+        repository, uow.outcomes, conversations, retriever, router, FakeLLMClient(), lambda: uow
     )
     return service, retriever
 
@@ -331,21 +337,6 @@ async def test_other_routes_still_use_search() -> None:
     assert len(retriever.searches) == 1
 
 
-def test_merged_lines_keep_each_line_once_in_transcript_order_and_relabel() -> None:
-    first, second = uuid_for(1, 1), uuid_for(2, 2)
-
-    def line(meeting_id: UUID, seq: int) -> ContextLine:
-        return ContextLine("old", meeting_id, str(meeting_id), seq, "Priya", float(seq), "text")
-
-    merged = merge_lines([line(first, 5), line(first, 2)], [line(second, 1), line(first, 2)])
-
-    assert [(m.label, m.meeting_id, m.seq) for m in merged] == [
-        ("S1", first, 2),
-        ("S2", first, 5),
-        ("S3", second, 1),
-    ]
-
-
 # --- query traces --------------------------------------------------------------------------------
 
 
@@ -362,6 +353,7 @@ async def test_every_answer_saves_a_trace_with_its_id_in_done() -> None:
     uow = FakeUnitOfWork(repository, conversations=conversations, traces=traces)
     service = ChatService(
         repository,
+        uow.outcomes,
         conversations,
         FakeRetriever([hit(meeting_id, 0, 1)]),
         FakeRouter(RoutedQuestion(Route.SPEAKER_SPECIFIC, "Bob", "What did Bob say?")),
@@ -399,7 +391,13 @@ async def test_a_trace_records_that_no_model_was_called_when_nothing_was_found()
     conversations, traces = FakeConversationRepository(), FakeTraceRepository()
     uow = FakeUnitOfWork(repository, conversations=conversations, traces=traces)
     service = ChatService(
-        repository, conversations, FakeRetriever([]), FakeRouter(None), FakeLLMClient(), lambda: uow
+        repository,
+        uow.outcomes,
+        conversations,
+        FakeRetriever([]),
+        FakeRouter(None),
+        FakeLLMClient(),
+        lambda: uow,
     )
 
     await events(service, await service.prepare("Pricing?"))

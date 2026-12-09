@@ -15,6 +15,7 @@ from app.db.chunk_repository import SqlChunkRepository
 from app.db.conversation_repository import SqlConversationRepository
 from app.db.health import SqlDatabaseProbe
 from app.db.meeting_repository import SqlMeetingRepository
+from app.db.outcome_repository import SqlOutcomeRepository
 from app.retrieval.hybrid import HybridRetriever
 from app.services.chat import ChatService
 from app.services.conversations import ConversationService
@@ -25,6 +26,7 @@ from app.services.ports import (
     Embedder,
     LLMClient,
     MeetingRepository,
+    OutcomeRepository,
     Transcriber,
     UnitOfWork,
 )
@@ -71,10 +73,15 @@ def get_ingestion_service(
     return IngestionService(meetings, max_upload_bytes=settings.max_upload_bytes)
 
 
+def get_outcome_repository(session: Session) -> OutcomeRepository:
+    return SqlOutcomeRepository(session)
+
+
 def get_meeting_service(
     meetings: Annotated[MeetingRepository, Depends(get_meeting_repository)],
+    outcomes: Annotated[OutcomeRepository, Depends(get_outcome_repository)],
 ) -> MeetingService:
-    return MeetingService(meetings)
+    return MeetingService(meetings, outcomes)
 
 
 def get_meeting_processor(request: Request) -> MeetingProcessor:
@@ -102,6 +109,7 @@ def get_chat_service(
 ) -> ChatService:
     return ChatService(
         meetings=SqlMeetingRepository(session),
+        outcomes=SqlOutcomeRepository(session),
         conversations=SqlConversationRepository(session),
         retriever=HybridRetriever(SqlChunkRepository(session), embedder),
         router=LLMQuestionRouter(llm),

@@ -17,8 +17,8 @@ citation counts) and logged as one line without any text (docs/data-model.md, qu
 """
 
 import time
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
 from app.ai.answering import (
@@ -33,6 +33,7 @@ from app.ai.prompts import load_prompt
 from app.domain.answer import Citation, ContextLine
 from app.domain.chat import ChatMessage
 from app.domain.chunk import ChunkHit, SearchFilters
+from app.domain.context import merge_lines, number_lines, number_utterances
 from app.domain.conversation import Exchange
 from app.domain.errors import ConversationNotFoundError
 from app.domain.outcomes import OutcomeKind
@@ -44,6 +45,7 @@ from app.services.ports import (
     ConversationRepository,
     LLMClient,
     MeetingRepository,
+    OutcomeRepository,
     QuestionRouter,
     Retriever,
     UnitOfWork,
@@ -105,6 +107,7 @@ class ChatService:
     def __init__(
         self,
         meetings: MeetingRepository,
+        outcomes: OutcomeRepository,
         conversations: ConversationRepository,
         retriever: Retriever,
         router: QuestionRouter,
@@ -113,6 +116,7 @@ class ChatService:
         clock: Callable[[], float] = time.perf_counter,  # seconds; tests pass a fake clock
     ) -> None:
         self._meetings = meetings
+        self._outcomes = outcomes
         self._conversations = conversations
         self._retriever = retriever
         self._router = router
@@ -177,7 +181,7 @@ class ChatService:
         kind = OUTCOME_ROUTES.get(routed.route)
         if kind is None:
             return ()
-        groups = await self._meetings.outcome_lines(kind, scope_ids, routed.speaker)
+        groups = await self._outcomes.cited_lines(kind, scope_ids, routed.speaker)
         return number_utterances((g.meeting_id, g.meeting_title, g.utterances) for g in groups)
 
     async def _search(
@@ -223,29 +227,7 @@ class ChatService:
             citations=citations,
             answered=answered,
         )
-        now = self._clock()
-        trace = QueryTrace(
-            id=uuid4(),
-            message_id=exchange.answer_id,
-            standalone_question=prepared.routed.standalone_question,
-            route=prepared.routed.route,
-            speaker=prepared.routed.speaker,
-            scope_meeting_ids=prepared.scope_meeting_ids or (),
-            retrieved=tuple(
-                RetrievedChunk(hit.chunk_id, hit.meeting_id, hit.score) for hit in prepared.hits
-            ),
-            outcome_lines=prepared.outcome_lines,
-            context_lines=len(prepared.lines),
-            answer_model=models[0] if models else None,
-            latency_ms={
-                **prepared.latency_ms,
-                "generate": _ms(now - generating_at),
-                "total": _ms(now - prepared.started_at),
-            },
-            answered=answered,
-            citations=len(citations),
-            invalid_citations=len(cited_labels(text)) - len(citations),
-        )
+        trace = _trace(prepared, exchange, models, generating_at, self._clock())
         async with self._unit_of_work() as uow:  # "done" means it is remembered
             await uow.conversations.save_exchange(exchange)
             await uow.traces.add(trace)
@@ -260,50 +242,37 @@ class ChatService:
         ]
 
 
-def _ms(seconds: float) -> int:
-    return round(seconds * 1000)
-
-
-def number_lines(
-    hits: Sequence[ChunkHit], utterances: Sequence[Sequence[Utterance]]
-) -> tuple[ContextLine, ...]:
-    """Label the found lines S1, S2, ... Chunks overlap by one utterance, so each line is kept
-    once. Meetings come in the order of their best chunk; lines in transcript order.
-    """
-    titles: dict[UUID, str] = {}
-    lines_by_meeting: dict[UUID, dict[int, Utterance]] = {}
-    for hit, chunk_lines in zip(hits, utterances, strict=True):
-        titles.setdefault(hit.meeting_id, hit.meeting_title)
-        lines = lines_by_meeting.setdefault(hit.meeting_id, {})
-        for utterance in chunk_lines:
-            lines[utterance.seq] = utterance
-    return number_utterances(
-        (meeting_id, titles[meeting_id], [lines[seq] for seq in sorted(lines)])
-        for meeting_id, lines in lines_by_meeting.items()
+def _trace(
+    prepared: PreparedAnswer,
+    exchange: Exchange,
+    models: Sequence[str],
+    generating_at: float,
+    now: float,
+) -> QueryTrace:
+    """How this answer came about (clock readings in seconds), for the query trace."""
+    return QueryTrace(
+        id=uuid4(),
+        message_id=exchange.answer_id,
+        standalone_question=prepared.routed.standalone_question,
+        route=prepared.routed.route,
+        speaker=prepared.routed.speaker,
+        scope_meeting_ids=prepared.scope_meeting_ids or (),
+        retrieved=tuple(
+            RetrievedChunk(hit.chunk_id, hit.meeting_id, hit.score) for hit in prepared.hits
+        ),
+        outcome_lines=prepared.outcome_lines,
+        context_lines=len(prepared.lines),
+        answer_model=models[0] if models else None,
+        latency_ms={
+            **prepared.latency_ms,
+            "generate": _ms(now - generating_at),
+            "total": _ms(now - prepared.started_at),
+        },
+        answered=exchange.answered,
+        citations=len(exchange.citations),
+        invalid_citations=len(cited_labels(exchange.answer)) - len(exchange.citations),
     )
 
 
-def merge_lines(*line_sets: Sequence[ContextLine]) -> tuple[ContextLine, ...]:
-    """One context from several: each line once, meetings in order of first appearance, lines in
-    transcript order, relabelled S1, S2, ...
-    """
-    by_meeting: dict[UUID, dict[int, ContextLine]] = {}
-    for lines in line_sets:
-        for line in lines:
-            by_meeting.setdefault(line.meeting_id, {}).setdefault(line.seq, line)
-    ordered = [lines[seq] for lines in by_meeting.values() for seq in sorted(lines)]
-    return tuple(replace(line, label=f"S{n}") for n, line in enumerate(ordered, start=1))
-
-
-def number_utterances(
-    groups: Iterable[tuple[UUID, str, Sequence[Utterance]]],
-) -> tuple[ContextLine, ...]:
-    """Label lines S1, S2, ... across meetings, keeping the given order."""
-    numbered: list[ContextLine] = []
-    for meeting_id, title, utterances in groups:
-        for u in utterances:
-            label = f"S{len(numbered) + 1}"
-            numbered.append(
-                ContextLine(label, meeting_id, title, u.seq, u.speaker, u.start_s, u.text)
-            )
-    return tuple(numbered)
+def _ms(seconds: float) -> int:
+    return round(seconds * 1000)

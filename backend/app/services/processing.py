@@ -62,6 +62,9 @@ class MeetingProcessor:
                     await uow.meetings.set_summary_status(meeting_id, SummaryStatus.FAILED)
                 else:
                     await uow.meetings.save_summary(meeting_id, summary, self._summarizer.version)
+                    await uow.outcomes.replace_for_meeting(
+                        meeting_id, summary.decisions, summary.action_items
+                    )
         except Exception:  # e.g. every model failed: the summary can be retried later
             logger.exception("Summary failed for meeting %s", meeting_id)
             async with self._unit_of_work() as uow:
