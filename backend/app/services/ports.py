@@ -72,6 +72,8 @@ class MeetingRepository(Protocol):
 
     async def fail_interrupted_summaries(self) -> int: ...
 
+    async def delete(self, meeting_id: UUID) -> bool: ...
+
 
 class OutcomeRepository(Protocol):
     """Decisions and action items, each citing its source lines (ADR 0006)."""
@@ -120,6 +122,8 @@ class ConversationRepository(Protocol):
     async def save_exchange(self, exchange: Exchange) -> None: ...
 
     async def delete(self, conversation_id: UUID) -> bool: ...
+
+    async def delete_about_meeting(self, meeting_id: UUID) -> int: ...
 
 
 class TraceRepository(Protocol):

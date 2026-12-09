@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import type { MeetingDetail } from '../../api/client'
 import { Icon } from '../../components/Icon'
 import { formatDate, formatDuration, plural } from '../../lib/format'
@@ -5,12 +7,20 @@ import { StatusBadge } from './StatusBadge'
 import './MeetingHeader.css'
 
 /** Title, facts and status of one meeting, with a notice while it is processing or if it failed. */
-export function MeetingHeader({ meeting }: { meeting: MeetingDetail }) {
+export function MeetingHeader({
+  meeting,
+  actions,
+}: {
+  meeting: MeetingDetail
+  /** Buttons at the end of the title row, e.g. delete. */
+  actions?: ReactNode
+}) {
   return (
     <header className="meeting-header">
       <div className="meeting-header__top">
         <h1 className="meeting-header__title">{meeting.title}</h1>
         <StatusBadge status={meeting.status} />
+        {actions && <div className="meeting-header__actions">{actions}</div>}
       </div>
       <ul className="meeting-header__facts muted">
         <li>

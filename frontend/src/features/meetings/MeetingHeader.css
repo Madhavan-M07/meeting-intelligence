@@ -11,6 +11,10 @@
   gap: var(--space-3);
 }
 
+.meeting-header__actions {
+  margin-left: auto;
+}
+
 .meeting-header__title {
   font-size: 1.6rem;
   word-break: break-word;

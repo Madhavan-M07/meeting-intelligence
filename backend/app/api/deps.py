@@ -22,6 +22,7 @@ from app.services.conversations import ConversationService
 from app.services.ingestion import IngestionService
 from app.services.meetings import MeetingService
 from app.services.ports import (
+    ConversationRepository,
     DatabaseProbe,
     Embedder,
     LLMClient,
@@ -77,11 +78,16 @@ def get_outcome_repository(session: Session) -> OutcomeRepository:
     return SqlOutcomeRepository(session)
 
 
+def get_conversation_repository(session: Session) -> ConversationRepository:
+    return SqlConversationRepository(session)
+
+
 def get_meeting_service(
     meetings: Annotated[MeetingRepository, Depends(get_meeting_repository)],
     outcomes: Annotated[OutcomeRepository, Depends(get_outcome_repository)],
+    conversations: Annotated[ConversationRepository, Depends(get_conversation_repository)],
 ) -> MeetingService:
-    return MeetingService(meetings, outcomes)
+    return MeetingService(meetings, outcomes, conversations)
 
 
 def get_meeting_processor(request: Request) -> MeetingProcessor:

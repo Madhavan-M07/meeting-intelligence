@@ -5,6 +5,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../components/States'
 import { ChatPanel } from '../../features/chat/ChatPanel'
 import { EarlierChats } from '../../features/chat/EarlierChats'
 import { useChat } from '../../features/chat/useChat'
+import { DeleteMeetingButton } from '../../features/meetings/DeleteMeetingButton'
 import { MeetingHeader } from '../../features/meetings/MeetingHeader'
 import { useMeeting } from '../../features/meetings/queries'
 import { OverviewCards } from '../../features/outcomes/OverviewCards'
@@ -60,7 +61,15 @@ function MeetingView({ meetingId }: { meetingId: string }) {
   const ready = data.status === 'ready'
   return (
     <div className="page">
-      <MeetingHeader meeting={data} />
+      <MeetingHeader
+        meeting={data}
+        actions={
+          <DeleteMeetingButton
+            meetingId={meetingId}
+            onDeleted={() => navigate('/meetings', { replace: true })}
+          />
+        }
+      />
       <OverviewCards
         meeting={data}
         onAsk={(question) => void chat.ask(question)}

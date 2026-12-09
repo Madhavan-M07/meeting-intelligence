@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-query'
 
 import {
+  deleteMeeting,
   getMeeting,
   listMeetings,
   transcribeAudio,
@@ -147,6 +148,20 @@ export function useWriteSummary(meetingId: string) {
       // Shows "pending" at once; polling then follows the meeting until the summary is written.
       queryClient.setQueryData(meetingKeys.detail(meetingId), meeting)
       return queryClient.invalidateQueries({ queryKey: meetingKeys.all })
+    },
+  })
+}
+
+/** Delete a meeting. Its saved chats go too, so every cached list (meetings, conversations) is
+ * refreshed; the deleted meeting's own entry is dropped first so it is not fetched again. */
+export function useDeleteMeeting(meetingId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => deleteMeeting(meetingId),
+    onSuccess: async () => {
+      await queryClient.cancelQueries({ queryKey: meetingKeys.detail(meetingId) })
+      queryClient.removeQueries({ queryKey: meetingKeys.detail(meetingId) })
+      return queryClient.invalidateQueries()
     },
   })
 }

@@ -1,14 +1,26 @@
 import asyncio
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_meeting_processor, get_meeting_repository, get_outcome_repository
+from app.api.deps import (
+    get_conversation_repository,
+    get_meeting_processor,
+    get_meeting_repository,
+    get_outcome_repository,
+)
 from app.config import Settings
+from app.domain.conversation import Exchange
 from app.domain.meeting import MeetingStatus, SummaryStatus
 from app.domain.outcomes import NewActionItem, NewDecision
 from app.main import create_app
-from tests.fakes import FakeEmbedder, FakeMeetingRepository, FakeOutcomeRepository, FakeProcessor
+from tests.fakes import (
+    FakeConversationRepository,
+    FakeEmbedder,
+    FakeMeetingRepository,
+    FakeOutcomeRepository,
+    FakeProcessor,
+)
 
 VALID = b"[00:00:01] Priya: Let's ship on Friday.\n[00:00:09] Bob: QA needs two more days.\n"
 URL = "/api/v1/meetings"
@@ -19,11 +31,14 @@ def client_with(
     max_upload_bytes: int = 1024,
     processor: FakeProcessor | None = None,
     outcomes: FakeOutcomeRepository | None = None,
+    conversations: FakeConversationRepository | None = None,
 ) -> TestClient:
     app = create_app(Settings(app_env="test", max_upload_bytes=max_upload_bytes), FakeEmbedder())
     app.dependency_overrides[get_meeting_repository] = lambda: repository
     outcome_repository = outcomes or FakeOutcomeRepository(repository)
     app.dependency_overrides[get_outcome_repository] = lambda: outcome_repository
+    conversation_repository = conversations or FakeConversationRepository()
+    app.dependency_overrides[get_conversation_repository] = lambda: conversation_repository
     app.dependency_overrides[get_meeting_processor] = lambda: processor or FakeProcessor()
     return TestClient(app)
 
@@ -318,3 +333,37 @@ def test_meeting_detail_includes_decisions_and_action_items_with_sources() -> No
         "status": "open",
     }
     assert item["sources"] == [{"seq": 1, "speaker": "Bob", "start_s": 9.0}]
+
+
+def test_delete_removes_the_meeting() -> None:
+    repository = FakeMeetingRepository()
+    client = client_with(repository)
+    meeting_id = client.post(URL, files={"file": ("a.txt", VALID, "text/plain")}).json()["id"]
+
+    response = client.delete(f"{URL}/{meeting_id}")
+
+    assert response.status_code == 204
+    assert client.get(f"{URL}/{meeting_id}").status_code == 404
+    assert client.get(URL).json()["items"] == []
+
+
+def test_delete_unknown_meeting_returns_404_problem() -> None:
+    response = client_with(FakeMeetingRepository()).delete(f"{URL}/{uuid4()}")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == "application/problem+json"
+
+
+def test_delete_forgets_chats_about_only_that_meeting() -> None:
+    conversations = FakeConversationRepository()
+    client = client_with(FakeMeetingRepository(), conversations=conversations)
+    meeting_id = UUID(client.post(URL, files={"file": ("a.txt", VALID, "text/plain")}).json()["id"])
+    about_it, across_meetings = uuid4(), uuid4()
+    for cid, scope in [(about_it, (meeting_id,)), (across_meetings, (meeting_id, uuid4()))]:
+        asyncio.run(
+            conversations.save_exchange(Exchange(cid, True, scope, "When?", "Friday.", (), True))
+        )
+
+    client.delete(f"{URL}/{meeting_id}")
+
+    assert set(conversations.conversations) == {across_meetings}

@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import func, insert, select, tuple_, update
+from sqlalchemy import delete, func, insert, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -225,6 +225,15 @@ class SqlMeetingRepository:
             .returning(MeetingRow.id)
         )
         return len(result.all())
+
+    async def delete(self, meeting_id: UUID) -> bool:
+        """Delete a meeting. Its lines, chunks, decisions and action items go with it (ON DELETE
+        CASCADE). False if it did not exist.
+        """
+        result = await self._session.execute(
+            delete(MeetingRow).where(MeetingRow.id == meeting_id).returning(MeetingRow.id)
+        )
+        return result.first() is not None
 
     async def _conversation_counts(self, meeting_ids: list[UUID]) -> dict[UUID, int]:
         """Saved conversations whose scope includes each meeting. One query for all meetings."""

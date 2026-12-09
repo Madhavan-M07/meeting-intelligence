@@ -1,4 +1,4 @@
-"""Use cases for meetings: list, detail, transcript, and asking for a new summary."""
+"""Use cases for meetings: list, detail, transcript, asking for a new summary, and deleting."""
 
 from uuid import UUID
 
@@ -11,13 +11,19 @@ from app.domain.meeting import (
     speaker_stats,
 )
 from app.domain.transcript import UtterancePage
-from app.services.ports import MeetingRepository, OutcomeRepository
+from app.services.ports import ConversationRepository, MeetingRepository, OutcomeRepository
 
 
 class MeetingService:
-    def __init__(self, meetings: MeetingRepository, outcomes: OutcomeRepository) -> None:
+    def __init__(
+        self,
+        meetings: MeetingRepository,
+        outcomes: OutcomeRepository,
+        conversations: ConversationRepository,
+    ) -> None:
         self._meetings = meetings
         self._outcomes = outcomes
+        self._conversations = conversations
 
     async def list_meetings(
         self, limit: int, cursor: str | None = None, title_query: str | None = None
@@ -59,3 +65,12 @@ class MeetingService:
             return False
         await self._meetings.set_summary_status(meeting_id, SummaryStatus.PENDING)
         return True
+
+    async def delete_meeting(self, meeting_id: UUID) -> None:
+        """Delete the meeting with everything made from it (lines, search index, summary,
+        outcomes) and the conversations about only this meeting, in one transaction.
+        Raises MeetingNotFoundError.
+        """
+        if not await self._meetings.delete(meeting_id):
+            raise MeetingNotFoundError(meeting_id)
+        await self._conversations.delete_about_meeting(meeting_id)

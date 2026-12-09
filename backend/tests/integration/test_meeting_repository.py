@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -109,14 +109,17 @@ async def test_set_status_records_failure_reason(session: AsyncSession) -> None:
 
 
 async def test_deleting_a_meeting_deletes_its_utterances(session: AsyncSession) -> None:
-    meeting = await SqlMeetingRepository(session).add(new_meeting())
+    repo = SqlMeetingRepository(session)
+    meeting = await repo.add(new_meeting())
     await session.commit()
 
-    await session.execute(delete(MeetingRow).where(MeetingRow.id == meeting.id))
+    assert await repo.delete(meeting.id) is True
     await session.commit()
 
+    assert await repo.get(meeting.id) is None
     remaining = await session.scalar(select(func.count()).select_from(UtteranceRow))
     assert remaining == 0
+    assert await repo.delete(meeting.id) is False
 
 
 async def test_duplicate_utterance_seq_is_rejected(session: AsyncSession) -> None:

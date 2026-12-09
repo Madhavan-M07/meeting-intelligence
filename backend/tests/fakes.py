@@ -155,6 +155,11 @@ class FakeMeetingRepository:
             await self.set_summary_status(m.id, SummaryStatus.FAILED)
         return len(interrupted)
 
+    async def delete(self, meeting_id: UUID) -> bool:
+        self.transcripts.pop(meeting_id, None)
+        self.summary_versions.pop(meeting_id, None)
+        return self.meetings.pop(meeting_id, None) is not None
+
 
 class FakeChunkRepository:
     def __init__(self) -> None:
@@ -263,6 +268,16 @@ class FakeConversationRepository:
     async def delete(self, conversation_id: UUID) -> bool:
         self.messages.pop(conversation_id, None)
         return self.conversations.pop(conversation_id, None) is not None
+
+    async def delete_about_meeting(self, meeting_id: UUID) -> int:
+        about = [
+            cid
+            for cid, c in self.conversations.items()
+            if tuple(c.scope_meeting_ids or ()) == (meeting_id,)
+        ]
+        for cid in about:
+            await self.delete(cid)
+        return len(about)
 
 
 class SavedOutcomes(NamedTuple):

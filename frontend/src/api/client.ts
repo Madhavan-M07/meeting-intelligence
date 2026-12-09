@@ -164,6 +164,11 @@ export function writeSummary(meetingId: string): Promise<MeetingDetail> {
   return sendJson(`${API}/meetings/${encodeURIComponent(meetingId)}/summary`, { method: 'POST' })
 }
 
+/** docs/api.md, section 4c: deletes the meeting and the conversations about only this meeting. */
+export async function deleteMeeting(meetingId: string): Promise<void> {
+  await send(`${API}/meetings/${encodeURIComponent(meetingId)}`, { method: 'DELETE' })
+}
+
 export type ListUtterancesInput = { fromSeq?: number; limit?: number; q?: string }
 
 export function listUtterances(

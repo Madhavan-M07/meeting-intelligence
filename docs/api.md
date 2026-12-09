@@ -23,6 +23,7 @@ Base path `/api/v1`. JSON unless stated otherwise.
 | 3 | GET | `/meetings/{id}` | Meeting detail | Meeting + summary + stats + decisions + action items + status (polled while processing) |
 | 4 | GET | `/meetings/{id}/utterances` | Meeting detail | Transcript lines |
 | 4b | POST | `/meetings/{id}/summary` | Dashboard | Write the summary again (e.g. after it failed) |
+| 4c | DELETE | `/meetings/{id}` | Meeting detail | Delete a meeting and everything made from it |
 | 5 | POST | `/chat` | Ask AI, Meeting detail | Ask a question; answer streams back over SSE and is saved |
 | 6 | GET | `/conversations` | Memory | List saved conversations |
 | 7 | GET | `/conversations/{id}` | Memory, Ask AI | One conversation with its messages and citations |
@@ -180,6 +181,13 @@ not resolved to a date. Writing the summary again (4b) replaces them. Talk time 
 No body. Writes the summary and topics again in the background. Response `202` with the meeting as in §3,
 `summary_status: "pending"`; poll `GET /meetings/{id}`. If a summary is already being written, nothing new starts.
 Unknown meeting → `404`; meeting not `ready` → `409` (`meeting-not-ready`).
+
+## 4c. `DELETE /meetings/{id}`
+
+No body. Deletes the meeting, its transcript lines, search chunks, summary, decisions and action items, and
+the saved conversations limited to this one meeting. Conversations across several meetings (or all of them)
+are kept; their old citations to this meeting no longer open. Response `204`; unknown meeting → `404`.
+A meeting still being processed can be deleted: the background work then stops with a logged error.
 
 ## 4. `GET /meetings/{id}/utterances?from_seq=&limit=&q=`
 

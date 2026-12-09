@@ -1,4 +1,4 @@
-"""Meeting endpoints. See docs/api.md, sections 1-4 and 4b."""
+"""Meeting endpoints. See docs/api.md, sections 1-4, 4b and 4c."""
 
 from datetime import date
 from typing import Annotated, Any
@@ -110,6 +110,21 @@ async def get_meeting(
     Polled while processing.
     """
     return MeetingDetailResponse.from_detail(await service.get_meeting(meeting_id))
+
+
+@router.delete(
+    "/{meeting_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={status.HTTP_404_NOT_FOUND: {"description": "No such meeting", **_PROBLEM}},
+)
+async def delete_meeting(
+    meeting_id: UUID, service: Annotated[MeetingService, Depends(get_meeting_service)]
+) -> Response:
+    """Delete a meeting: its transcript, search index, summary, decisions and action items, and
+    the saved conversations about only this meeting. Conversations across meetings are kept.
+    """
+    await service.delete_meeting(meeting_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

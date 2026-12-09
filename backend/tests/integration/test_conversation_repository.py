@@ -94,6 +94,28 @@ async def test_delete_removes_the_conversation_and_its_messages(session: AsyncSe
     assert await repo.delete(cid) is False
 
 
+async def test_deleting_chats_about_a_meeting_keeps_chats_across_meetings(
+    session: AsyncSession,
+) -> None:
+    meetings = SqlMeetingRepository(session)
+    beta = await meetings.add(NewMeeting("Beta sync", None, "beta.txt", TRANSCRIPT))
+    other = await meetings.add(NewMeeting("Q1 planning", None, "q1.txt", TRANSCRIPT))
+    repo = SqlConversationRepository(session)
+    only_beta, beta_and_other, across_all = uuid4(), uuid4(), uuid4()
+    for cid, scope in [
+        (only_beta, (beta.id,)),
+        (beta_and_other, (beta.id, other.id)),
+        (across_all, ()),
+    ]:
+        await repo.save_exchange(Exchange(cid, True, scope, "When?", "Friday.", (), True))
+
+    assert await repo.delete_about_meeting(beta.id) == 1
+
+    assert await repo.get(only_beta) is None
+    assert await repo.get(beta_and_other) is not None
+    assert await repo.get(across_all) is not None
+
+
 async def test_chats_about_a_meeting_are_listed_and_counted_per_meeting(
     session: AsyncSession,
 ) -> None:

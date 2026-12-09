@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { defaultRoutes, sampleLines, sseStream, stubApi } from '../test/fakeApi'
+import { defaultRoutes, sampleLines, sampleMeeting, sseStream, stubApi } from '../test/fakeApi'
 import { AppRoutes } from './AppRoutes'
 
 function renderAt(path: string) {
@@ -160,5 +160,22 @@ describe('AppRoutes', () => {
     await userEvent.click(chip)
     const line = document.querySelector('[data-seq="1"]')
     expect(line).toHaveClass('is-active')
+  })
+
+  it('deletes a meeting after a second click and returns to the meetings list', async () => {
+    const deleted = vi.fn(() => new Response(null, { status: 204 }))
+    stubApi({
+      ...defaultRoutes(),
+      '/api/v1/meetings/m1': (_url, init) =>
+        init?.method === 'DELETE' ? deleted() : Response.json(sampleMeeting),
+    })
+    renderAt('/meetings/m1')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete meeting' }))
+    expect(deleted).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Click again to delete' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
+    expect(deleted).toHaveBeenCalledTimes(1)
   })
 })

@@ -14,6 +14,13 @@ What you can do:
 - **Continue conversations** later: follow-up questions understand "he", "that" and so on, and every chat is
   saved under **Memory**.
 
+**Live demo:** https://meeting-intelligence-web-zx2m.onrender.com · API docs: https://meeting-intelligence-api-c15g.onrender.com/docs
+
+Free hosting, so:
+- the first visit after a quiet spell takes about a minute while the backend wakes up;
+- answers stop for the day once the Gemini free quota is used up;
+- there is no login, so anyone with the link sees every uploaded meeting. Upload only sample or non-sensitive transcripts.
+
 > **Status:** the core flow works end to end. See [Progress](#progress) and [Eval results](#eval-results).
 
 **Contents:**
@@ -149,7 +156,8 @@ Evals use their own `meetings_eval` database, so your meetings are never touched
 ### Deploy for free
 
 Render (backend + frontend) and Neon (Postgres with pgvector), described in `render.yaml`:
-step-by-step guide in [docs/deployment.md](docs/deployment.md).
+step-by-step guide in [docs/deployment.md](docs/deployment.md). Running now at
+https://meeting-intelligence-web-zx2m.onrender.com.
 
 ---
 
@@ -216,6 +224,7 @@ chat side by side), **Ask AI** (across meetings), **Memory** (saved conversation
 | `GET` | `/api/v1/meetings/{id}` | One meeting: status, summary, speakers, decisions, action items |
 | `GET` | `/api/v1/meetings/{id}/utterances` | The transcript lines (text search, paging) |
 | `POST` | `/api/v1/meetings/{id}/summary` | Write the summary again → `202` |
+| `DELETE` | `/api/v1/meetings/{id}` | Delete a meeting with its transcript, index, outcomes and the chats about only it → `204` |
 | `POST` | `/api/v1/chat` | Ask a question; the answer streams as SSE (`meta`, `token`, `citations`, `done`, `error`) |
 | `GET` | `/api/v1/conversations` | Saved conversations |
 | `GET` / `DELETE` | `/api/v1/conversations/{id}` | One conversation with its messages / forget it |
@@ -276,7 +285,7 @@ _To be written by the author._
 | Embeddings | `bge-small-en-v1.5`, local via fastembed | Voyage, OpenAI, bge-m3 | [ADR 0002](docs/decisions/0002-embedding-model.md) |
 | Vector database | Postgres + pgvector (HNSW) | Chroma, Qdrant, Pinecone | [ADR 0003](docs/decisions/0003-vector-store.md) |
 | Orchestration | None: thin own code + official SDK | LangChain, LlamaIndex | [ADR 0009](docs/decisions/0009-no-orchestration-framework.md) |
-| Chunking | Speaker-turn windows, ~400 tokens, 1-utterance overlap, context header | Fixed size, per utterance, semantic | [ADR 0001](docs/decisions/0001-chunking-strategy.md) |
+| Chunking | Speaker-turn windows, ~150 tokens, 1-utterance overlap, context header | Fixed size, per utterance, semantic | [ADR 0001](docs/decisions/0001-chunking-strategy.md) |
 | Retrieval | Hybrid vector + full-text, Reciprocal Rank Fusion (k = 60) | Vector only, weighted sum, reranker | [ADR 0004](docs/decisions/0004-hybrid-retrieval-rrf.md) |
 | Routing | The LLM picks a route and extracts filters (speaker, date) as JSON via a response schema | Keyword rules, one route for everything | [ADR 0005](docs/decisions/0005-llm-selection-and-routing.md) |
 | Outcomes | Decisions and action items extracted at ingest, each linked to its source lines | Query-time only | [ADR 0006](docs/decisions/0006-outcome-extraction-at-ingest.md) |
@@ -365,6 +374,6 @@ _To be written by the author._
 - [x] 9. Observability: per-query traces
 - [x] 10. Voice to transcript (Gemini, local Whisper fallback)
 - [x] 11. Mobile layout
-- [x] 12. Free deployment setup (Render + Neon)
+- [x] 12. Free deployment (Render + Neon), live
 - [ ] 13. Action-item board across meetings (changing an item's status)
 - [ ] 14. Eval run with Gemini as the answering model

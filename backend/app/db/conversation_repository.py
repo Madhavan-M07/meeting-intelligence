@@ -147,6 +147,17 @@ class SqlConversationRepository:
         )
         return result.first() is not None
 
+    async def delete_about_meeting(self, meeting_id: UUID) -> int:
+        """Forget the conversations limited to this one meeting. Returns how many.
+        Conversations across several meetings (or all of them) are kept.
+        """
+        result = await self._session.execute(
+            delete(ConversationRow)
+            .where(ConversationRow.scope_meeting_ids == [meeting_id])
+            .returning(ConversationRow.id)
+        )
+        return len(result.all())
+
     async def _message_counts(self, conversation_ids: Sequence[UUID]) -> dict[UUID, int]:
         if not conversation_ids:
             return {}
