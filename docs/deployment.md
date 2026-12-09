@@ -17,7 +17,8 @@ the local Whisper fallback (ADR 0011) would load another model and exceed 512 MB
 ## Steps
 
 1. **Code on GitHub.** Push this repository to GitHub (a private repository works).
-2. **Database.** Create a Neon project. Copy its connection string, then change it for the app:
+2. **Database.** Create a Neon project in **AWS US East 2 (Ohio)**, the region of the backend in
+   `render.yaml`. Copy its connection string, then change it for the app:
    - use the **direct** connection (host without `-pooler`): the pooled one breaks asyncpg's prepared statements;
    - `postgresql://` → `postgresql+asyncpg://`;
    - replace the query string (`?sslmode=require&channel_binding=require`) with `?ssl=require`.

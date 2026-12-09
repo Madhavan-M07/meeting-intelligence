@@ -5,6 +5,7 @@ services:
   - type: web
     name: meeting-intelligence-api
     runtime: docker
+    region: ohio # same AWS region as the Neon database (us-east-2): each question makes several DB calls
     rootDir: backend
     plan: free # 0.1 CPU, 512 MB: measured peak while indexing is ~330 MB
     healthCheckPath: /health
