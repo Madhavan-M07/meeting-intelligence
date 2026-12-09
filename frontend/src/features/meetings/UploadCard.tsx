@@ -1,30 +1,16 @@
-import { type DragEvent, type FormEvent, useId, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { type FormEvent, useId, useRef, useState } from 'react'
 
-import { ApiError, type UploadResponse } from '../../api/client'
+import { type UploadResponse } from '../../api/client'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { Icon } from '../../components/Icon'
 import { ErrorState } from '../../components/States'
-import { formatDuration, plural } from '../../lib/format'
-import { Elapsed } from './Elapsed'
+import { FileDropZone } from './FileDropZone'
+import { ListeningStatus } from './ListeningStatus'
 import { TranscriptReview } from './TranscriptReview'
+import { UploadError, UploadSuccess } from './UploadResult'
 import { useTranscribeAudio, useUploadMeeting } from './queries'
-import {
-  ACCEPTED_EXTENSIONS,
-  MAX_TITLE_LENGTH,
-  checkFile,
-  isAudioFile,
-  titleFromFilename,
-} from './uploadRules'
+import { MAX_TITLE_LENGTH, checkFile, isAudioFile, titleFromFilename } from './uploadRules'
 import './UploadCard.css'
-
-/** How many line errors to list before "and N more". */
-const SHOWN_LINE_ERRORS = 8
-const KILOBYTE = 1024
-
-/** After this long, the hint says the local model may be transcribing instead (ADR 0011). */
-const SLOW_TRANSCRIPTION_S = 15
 
 /** A draft transcript made from a recording, being reviewed before upload. */
 type Draft = { text: string; fromFile: string; speakersSeparated: boolean }
@@ -41,7 +27,6 @@ export function UploadCard({ onUploaded }: { onUploaded?: (meetingId: string) =>
   const [fileProblem, setFileProblem] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [meetingDate, setMeetingDate] = useState('')
-  const [dragging, setDragging] = useState(false)
   const [uploaded, setUploaded] = useState<UploadResponse | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const upload = useUploadMeeting()
@@ -58,12 +43,6 @@ export function UploadCard({ onUploaded }: { onUploaded?: (meetingId: string) =>
     setFileProblem(problem)
     setFile(problem ? null : (chosen ?? null))
     if (!chosen) formRef.current?.reset()
-  }
-
-  function onDrop(event: DragEvent) {
-    event.preventDefault()
-    setDragging(false)
-    choose(event.dataTransfer.files[0])
   }
 
   function submit(event: FormEvent) {
@@ -100,47 +79,7 @@ export function UploadCard({ onUploaded }: { onUploaded?: (meetingId: string) =>
   return (
     <Card title="Upload a transcript or recording" icon="upload" className="upload">
       <form ref={formRef} onSubmit={submit} className="upload__form">
-        <label
-          htmlFor={inputId}
-          className={[
-            'upload__drop',
-            dragging && 'upload__drop--active',
-            file && 'upload__drop--chosen',
-          ]
-            .filter(Boolean)
-            .join(' ')}
-          onDragOver={(event) => {
-            event.preventDefault()
-            setDragging(true)
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={onDrop}
-        >
-          <input
-            id={inputId}
-            type="file"
-            accept={ACCEPTED_EXTENSIONS.join(',')}
-            className="visually-hidden"
-            onChange={(event) => choose(event.target.files?.[0])}
-          />
-          <span className="upload__drop-icon">
-            <Icon name={file ? (isAudioFile(file) ? 'mic' : 'file') : 'upload'} size={22} />
-          </span>
-          {file ? (
-            <>
-              <strong>{file.name}</strong>
-              <span className="muted">{formatSize(file.size)} · click to change</span>
-            </>
-          ) : (
-            <>
-              <strong>Drop a transcript or a recording here, or click to browse</strong>
-              <span className="muted">
-                .txt or .vtt with speakers and timestamps (up to 5 MB) · .mp3, .wav or .m4a
-                recording (up to 15 MB)
-              </span>
-            </>
-          )}
-        </label>
+        <FileDropZone inputId={inputId} file={file} onChoose={choose} />
 
         {fileProblem && (
           <p className="upload__problem" role="alert">
@@ -148,17 +87,7 @@ export function UploadCard({ onUploaded }: { onUploaded?: (meetingId: string) =>
           </p>
         )}
 
-        {transcribe.isPending && file && (
-          <div className="upload__listening" role="status">
-            <span className="upload__pulse" aria-hidden="true" />
-            <div>
-              <strong>Listening to {file.name}…</strong>
-              <div className="muted">
-                <Elapsed hint={listeningHint} />
-              </div>
-            </div>
-          </div>
-        )}
+        {transcribe.isPending && file && <ListeningStatus fileName={file.name} />}
         {transcribe.isError && <ErrorState error={transcribe.error} />}
         {draft && (
           <TranscriptReview
@@ -232,63 +161,8 @@ export function UploadCard({ onUploaded }: { onUploaded?: (meetingId: string) =>
   )
 }
 
-/** A rejected file lists the lines that failed (422 from the parser). */
-function UploadError({ error }: { error: Error }) {
-  const lineErrors = error instanceof ApiError ? (error.problem.errors ?? []) : []
-  return (
-    <div className="upload__error">
-      <ErrorState error={error} />
-      {lineErrors.length > 0 && (
-        <ul className="upload__lines">
-          {lineErrors.slice(0, SHOWN_LINE_ERRORS).map((item, index) => (
-            <li key={index}>
-              {item.line !== undefined && <span className="mono">Line {item.line}</span>}{' '}
-              {item.reason}
-            </li>
-          ))}
-          {lineErrors.length > SHOWN_LINE_ERRORS && (
-            <li className="muted">and {lineErrors.length - SHOWN_LINE_ERRORS} more</li>
-          )}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-function UploadSuccess({ meeting }: { meeting: UploadResponse }) {
-  return (
-    <div className="upload__success" role="status">
-      <Icon name="check" />
-      <div>
-        <strong>{meeting.title}</strong> uploaded
-        <div className="muted">
-          {plural(meeting.utterance_count, 'line')} · {plural(meeting.speakers.length, 'speaker')} ·{' '}
-          {formatDuration(meeting.duration_s)}. Analysing now: follow it in the briefing.
-        </div>
-      </div>
-      <Link to={`/meetings/${meeting.id}`} className="upload__open">
-        Open
-      </Link>
-    </div>
-  )
-}
-
 /** The reviewed draft, uploaded as an ordinary canonical .txt transcript. */
 function draftAsFile(draft: Draft): File {
   const name = draft.fromFile.replace(/\.[^.]+$/, '') + '.txt'
   return new File([draft.text], name, { type: 'text/plain' })
-}
-
-function formatSize(bytes: number): string {
-  const kilobytes = bytes / KILOBYTE
-  return kilobytes < KILOBYTE
-    ? `${kilobytes.toFixed(1)} KB`
-    : `${(kilobytes / KILOBYTE).toFixed(1)} MB`
-}
-
-function listeningHint(seconds: number): string {
-  return seconds < SLOW_TRANSCRIPTION_S
-    ? 'Gemini writes down who said what, and when. Usually 10–60 s.'
-    : 'Still working. If Gemini is busy, this computer transcribes it instead: about 1 minute ' +
-        'for every 5–10 minutes of audio. You can wait here.'
 }
