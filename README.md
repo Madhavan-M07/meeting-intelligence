@@ -21,6 +21,14 @@ Free hosting, so:
 - answers stop for the day once the Gemini free quota is used up;
 - there is no login, so anyone with the link sees every uploaded meeting. Upload only sample or non-sensitive transcripts.
 
+**Known gaps** (deliberately not built yet; plans in [section h](#h-what-id-do-differently-with-more-time)):
+- **No API protection:** no login and no rate limit, so anyone with the URL can upload, read and delete
+  meetings. CORS only stops other websites, not scripts.
+- **No PII detection or masking:** emails, phone numbers and other personal data in a transcript are stored,
+  embedded and sent to the model as they are.
+- **Gemini free tier:** Google may use prompts sent on the free tier to improve its products, so confidential
+  meetings need the paid API or the local model only.
+
 > **Status:** the core flow works end to end. See [Progress](#progress) and [Eval results](#eval-results).
 
 **Contents:**
@@ -418,6 +426,9 @@ Followed: see [docs/engineering-standards.md](docs/engineering-standards.md). Hi
   with a staging environment.
 - **Metrics, tracing export and alerts:** traces are stored per answer and logged; no dashboards yet.
 - **Rate limiting and token/cost tracking:** not needed with one user on a free tier.
+- **PII detection and masking:** the demo runs on sample transcripts, and what to mask is a policy decision
+  (masking an email also stops anyone asking for it). Plan in section h; speaker names would stay unmasked
+  because citations depend on them.
 - **Migrations at container start:** fine for one instance; noted in the Dockerfile and deployment guide.
 
 ---
