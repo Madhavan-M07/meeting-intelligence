@@ -1,0 +1,375 @@
+{
+  "version": 1,
+  "notes": "Golden questions over data/sample-transcripts (ADR 0007). Evidence lines are given as the timestamp printed in the transcript (HH:MM:SS, seconds rounded down) and resolved to utterance seqs by the real parser. scope: meeting keys the question is asked about; empty means all meetings. answerable=false: the transcripts do not cover it, the right answer is 'not discussed'.",
+  "meetings": {
+    "beta": "2026-11-30-beta-launch-sync.txt",
+    "q1": "2026-12-02-q1-planning.txt",
+    "onboarding": "2026-12-03-onboarding-design-review.vtt"
+  },
+  "questions": [
+    {
+      "id": "q01",
+      "question": "Why is the beta at risk of slipping?",
+      "scope": ["beta"],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "beta", "at": "00:00:21"},
+        {"meeting": "beta", "at": "00:00:45"},
+        {"meeting": "beta", "at": "00:02:12"}
+      ],
+      "reference_answer": "The login bug JIRA-142 (SSO users are logged out after about ten minutes) is a blocker, and QA capacity is tight: Bob needs two full days to test after the fix lands."
+    },
+    {
+      "id": "q02",
+      "question": "What is JIRA-142?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "beta", "at": "00:00:21"},
+        {"meeting": "q1", "at": "00:00:28"}
+      ],
+      "reference_answer": "A login bug: users with SSO accounts are logged out after about ten minutes. It is caused by the token refresh, which used the wrong expiry field."
+    },
+    {
+      "id": "q03",
+      "question": "What did Bob say about QA?",
+      "scope": ["beta"],
+      "route": "speaker_specific",
+      "speaker": "Bob",
+      "answerable": true,
+      "evidence": [
+        {"meeting": "beta", "at": "00:01:27"},
+        {"meeting": "beta", "at": "00:01:40"},
+        {"meeting": "beta", "at": "00:02:12"},
+        {"meeting": "beta", "at": "00:03:38"}
+      ],
+      "reference_answer": "QA is tight: the regression suite is automated but the new onboarding flow has no test plan; he needs two full days after the fix, so Friday at best; QA capacity is the real risk; he asked for a second person on QA."
+    },
+    {
+      "id": "q04",
+      "question": "When did Chen say the login fix would be ready?",
+      "scope": ["beta"],
+      "route": "speaker_specific",
+      "speaker": "Chen",
+      "answerable": true,
+      "evidence": [{"meeting": "beta", "at": "00:01:10"}],
+      "reference_answer": "By Wednesday, if nothing else lands on his plate."
+    },
+    {
+      "id": "q05",
+      "question": "What was decided about the beta launch date?",
+      "scope": ["beta"],
+      "route": "decisions",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "beta", "at": "00:02:27"},
+        {"meeting": "beta", "at": "00:02:40"}
+      ],
+      "reference_answer": "Target Friday, December 4th, but only if JIRA-142 is fixed and verified by Thursday; if it slips, the beta moves to the following Monday."
+    },
+    {
+      "id": "q06",
+      "question": "What are the action items from this meeting?",
+      "scope": ["beta"],
+      "route": "action_items",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "beta", "at": "00:02:57"},
+        {"meeting": "beta", "at": "00:03:07"},
+        {"meeting": "beta", "at": "00:03:17"},
+        {"meeting": "beta", "at": "00:03:27"},
+        {"meeting": "beta", "at": "00:03:45"},
+        {"meeting": "beta", "at": "00:04:00"}
+      ],
+      "reference_answer": "Chen: fix JIRA-142 by Wednesday. Bob: onboarding test plan by Thursday. Sara: updated onboarding copy by Tuesday. Priya: email beta customers on Thursday to confirm the date. Priya: raise a second QA person with Aisha. Chen: dashboard alert for unexpected logouts after the fix."
+    },
+    {
+      "id": "q07",
+      "question": "Summarize the meeting.",
+      "scope": ["beta"],
+      "route": "summary",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "beta", "at": "00:00:04"},
+        {"meeting": "beta", "at": "00:02:27"},
+        {"meeting": "beta", "at": "00:02:57"}
+      ],
+      "reference_answer": "The team discussed whether the beta ships Friday, December 4th. The SSO login bug JIRA-142 is a blocker and QA capacity is tight. They target Friday only if the fix is verified by Thursday, otherwise the following Monday, and assigned the fix, a test plan, onboarding copy, a customer email and a logout alert."
+    },
+    {
+      "id": "q08",
+      "question": "What problem did Sara raise about the onboarding screens?",
+      "scope": ["beta"],
+      "route": "speaker_specific",
+      "speaker": "Sara",
+      "answerable": true,
+      "evidence": [{"meeting": "beta", "at": "00:01:55"}],
+      "reference_answer": "Step two of the onboarding screens still had the old copy; she would update it by Tuesday."
+    },
+    {
+      "id": "q09",
+      "question": "Who suggested adding monitoring for session timeouts?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [{"meeting": "beta", "at": "00:03:52"}],
+      "reference_answer": "Chen suggested it; Priya then asked him to add a dashboard alert for unexpected logouts after the fix."
+    },
+    {
+      "id": "q10",
+      "question": "Why was the beta delayed?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "q1", "at": "00:00:15"},
+        {"meeting": "q1", "at": "00:00:40"}
+      ],
+      "reference_answer": "The fix for JIRA-142 touches the auth library, which every login path goes through, so it needs more testing than planned. Friday was dropped and the beta moved to Monday, December 7th."
+    },
+    {
+      "id": "q11",
+      "question": "What did the team decide to focus on in Q1?",
+      "scope": ["q1"],
+      "route": "decisions",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "q1", "at": "00:01:56"},
+        {"meeting": "q1", "at": "00:01:35"}
+      ],
+      "reference_answer": "SSO (SAML) for enterprise customers is the Q1 priority; everything else is second. Sales lost two deals over missing SSO."
+    },
+    {
+      "id": "q12",
+      "question": "What did Aisha say about pricing?",
+      "scope": [],
+      "route": "speaker_specific",
+      "speaker": "Aisha",
+      "answerable": true,
+      "evidence": [{"meeting": "q1", "at": "00:01:14"}],
+      "reference_answer": "Pricing stays the same through the beta and will be revisited in February with real usage data."
+    },
+    {
+      "id": "q13",
+      "question": "What did Aisha approve to help QA?",
+      "scope": ["q1"],
+      "route": "decisions",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [{"meeting": "q1", "at": "00:02:41"}],
+      "reference_answer": "A QA contractor for three months, not a full-time hire yet."
+    },
+    {
+      "id": "q14",
+      "question": "What are the action items from this meeting?",
+      "scope": ["q1"],
+      "route": "action_items",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "q1", "at": "00:01:02"},
+        {"meeting": "q1", "at": "00:01:23"},
+        {"meeting": "q1", "at": "00:02:14"},
+        {"meeting": "q1", "at": "00:02:27"},
+        {"meeting": "q1", "at": "00:02:50"}
+      ],
+      "reference_answer": "Priya: email customers today with the new date. Marco: tell customers pricing is unchanged. Chen: SAML SSO design doc draft by December 15th. Marco: top five customer feature requests by end of next week. Aisha: post the QA contractor role by Friday."
+    },
+    {
+      "id": "q15",
+      "question": "How long will SAML support take?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [{"meeting": "q1", "at": "00:01:45"}],
+      "reference_answer": "Chen estimated about six weeks, helped by the partial SSO integration from the auth work."
+    },
+    {
+      "id": "q16",
+      "question": "What happened to the analytics dashboard?",
+      "scope": ["q1"],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "q1", "at": "00:02:02"},
+        {"meeting": "q1", "at": "00:02:09"}
+      ],
+      "reference_answer": "Priya wanted it, but it waits: SSO is the Q1 priority."
+    },
+    {
+      "id": "q17",
+      "question": "Why does sales want SSO?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [{"meeting": "q1", "at": "00:01:35"}],
+      "reference_answer": "It is the number one request from enterprise customers, and two deals were lost over it last quarter."
+    },
+    {
+      "id": "q18",
+      "question": "Which onboarding option was chosen and why?",
+      "scope": ["onboarding"],
+      "route": "decisions",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "onboarding", "at": "00:00:18"},
+        {"meeting": "onboarding", "at": "00:00:41"}
+      ],
+      "reference_answer": "Option B, three short steps, with a progress bar. The long form was where people dropped off in the old flow."
+    },
+    {
+      "id": "q19",
+      "question": "What concern did Sara have about option B?",
+      "scope": ["onboarding"],
+      "route": "speaker_specific",
+      "speaker": "Sara",
+      "answerable": true,
+      "evidence": [{"meeting": "onboarding", "at": "00:00:34"}],
+      "reference_answer": "People can't see how long it is, so she suggested adding a progress bar."
+    },
+    {
+      "id": "q20",
+      "question": "What did Bob say about testing the new onboarding steps?",
+      "scope": ["onboarding"],
+      "route": "speaker_specific",
+      "speaker": "Bob",
+      "answerable": true,
+      "evidence": [
+        {"meeting": "onboarding", "at": "00:00:24"},
+        {"meeting": "onboarding", "at": "00:00:53"}
+      ],
+      "reference_answer": "Three steps means more screens but each is simpler, so he is fine with B; he will add the three steps to the beta test plan."
+    },
+    {
+      "id": "q21",
+      "question": "When will the final onboarding mockups be ready?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [{"meeting": "onboarding", "at": "00:00:46"}],
+      "reference_answer": "Sara will have the final mockups with the progress bar by Tuesday."
+    },
+    {
+      "id": "q22",
+      "question": "Summarize the meeting.",
+      "scope": ["onboarding"],
+      "route": "summary",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "onboarding", "at": "00:00:02"},
+        {"meeting": "onboarding", "at": "00:00:41"},
+        {"meeting": "onboarding", "at": "00:00:46"}
+      ],
+      "reference_answer": "Sara presented two onboarding options. The team chose option B (three short steps) with a progress bar. Sara will deliver final mockups by Tuesday, Bob will add the steps to the test plan, and the step two copy is already done."
+    },
+    {
+      "id": "q23",
+      "question": "When is the beta launching?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "q1", "at": "00:00:40"},
+        {"meeting": "beta", "at": "00:02:27"}
+      ],
+      "reference_answer": "Monday, December 7th. It was first targeted for Friday, December 4th, then moved because the JIRA-142 fix needed more testing."
+    },
+    {
+      "id": "q24",
+      "question": "What are Chen's action items?",
+      "scope": [],
+      "route": "action_items",
+      "speaker": "Chen",
+      "answerable": true,
+      "evidence": [
+        {"meeting": "beta", "at": "00:02:57"},
+        {"meeting": "beta", "at": "00:04:00"},
+        {"meeting": "q1", "at": "00:02:09"}
+      ],
+      "reference_answer": "Fix JIRA-142 (target Wednesday), add a dashboard alert for unexpected logouts after the fix, and write a SAML SSO design doc draft by December 15th."
+    },
+    {
+      "id": "q25",
+      "question": "Was the onboarding step two copy updated?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "onboarding", "at": "00:01:06"},
+        {"meeting": "beta", "at": "00:01:55"}
+      ],
+      "reference_answer": "Yes. Sara raised it on November 30th, and on December 3rd she said the new copy went in the day before."
+    },
+    {
+      "id": "q26",
+      "question": "Did the team get extra help for QA?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": true,
+      "evidence": [
+        {"meeting": "beta", "at": "00:03:38"},
+        {"meeting": "q1", "at": "00:02:41"}
+      ],
+      "reference_answer": "Bob asked for a second QA person; at Q1 planning Aisha approved a QA contractor for three months (not a full-time hire)."
+    },
+    {
+      "id": "q27",
+      "question": "Was pricing discussed in this meeting?",
+      "scope": ["beta"],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": false,
+      "evidence": [],
+      "reference_answer": "No, pricing was not discussed in the beta launch sync."
+    },
+    {
+      "id": "q28",
+      "question": "What is the marketing budget for Q1?",
+      "scope": [],
+      "route": "factual_qa",
+      "speaker": null,
+      "answerable": false,
+      "evidence": [],
+      "reference_answer": "The transcripts do not cover the marketing budget."
+    },
+    {
+      "id": "q29",
+      "question": "What was decided about hiring a full-time designer?",
+      "scope": [],
+      "route": "decisions",
+      "speaker": null,
+      "answerable": false,
+      "evidence": [],
+      "reference_answer": "Hiring a designer was not discussed."
+    },
+    {
+      "id": "q30",
+      "question": "Which database migration did Chen propose?",
+      "scope": [],
+      "route": "speaker_specific",
+      "speaker": "Chen",
+      "answerable": false,
+      "evidence": [],
+      "reference_answer": "Chen did not propose a database migration in these meetings."
+    }
+  ]
+}

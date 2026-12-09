@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "notes": "Hand-labelled decisions and action items per meeting, for extraction precision/recall/F1 (ADR 0006, 0007). Evidence uses the same timestamp format as questions.json. owner and due are as spoken; due is null when none was given.",
+  "meetings": {
+    "beta": {
+      "decisions": [
+        {
+          "id": "beta-d1",
+          "text": "Target Friday, December 4th for the beta, only if JIRA-142 is fixed and verified by Thursday; if it slips, move to the following Monday. No shipping with a known login bug.",
+          "evidence": ["00:02:27", "00:02:40"]
+        }
+      ],
+      "action_items": [
+        {"id": "beta-a1", "owner": "Chen", "task": "Fix JIRA-142", "due": "Wednesday", "evidence": ["00:02:57"]},
+        {"id": "beta-a2", "owner": "Bob", "task": "Write the test plan for the onboarding flow", "due": "Thursday", "evidence": ["00:03:07", "00:03:14"]},
+        {"id": "beta-a3", "owner": "Sara", "task": "Update the onboarding copy and share the screens in the design channel", "due": "Tuesday", "evidence": ["00:03:17", "00:03:21"]},
+        {"id": "beta-a4", "owner": "Priya", "task": "Email the beta customers to confirm the date once the fix is verified", "due": "Thursday", "evidence": ["00:03:27"]},
+        {"id": "beta-a5", "owner": "Priya", "task": "Raise a second QA person with Aisha at planning", "due": "Wednesday", "evidence": ["00:03:45"]},
+        {"id": "beta-a6", "owner": "Chen", "task": "Add a dashboard alert for unexpected logouts after the fix", "due": null, "evidence": ["00:04:00", "00:04:07"]}
+      ]
+    },
+    "q1": {
+      "decisions": [
+        {"id": "q1-d1", "text": "The beta launch moves to Monday, December 7th.", "evidence": ["00:00:40", "00:00:52"]},
+        {"id": "q1-d2", "text": "Pricing stays the same through the beta; revisit in February with real usage data.", "evidence": ["00:01:14"]},
+        {"id": "q1-d3", "text": "SSO (SAML) for enterprise customers is the Q1 priority; everything else is second.", "evidence": ["00:01:56"]},
+        {"id": "q1-d4", "text": "The analytics dashboard waits.", "evidence": ["00:02:09"]},
+        {"id": "q1-d5", "text": "Approve a QA contractor for three months, not a full-time hire.", "evidence": ["00:02:41"]}
+      ],
+      "action_items": [
+        {"id": "q1-a1", "owner": "Priya", "task": "Email customers the new beta date", "due": "today", "evidence": ["00:01:02"]},
+        {"id": "q1-a2", "owner": "Marco", "task": "Tell the customers who asked that pricing is unchanged through the beta", "due": null, "evidence": ["00:01:23"]},
+        {"id": "q1-a3", "owner": "Chen", "task": "Write a design doc draft for SAML SSO", "due": "December 15th", "evidence": ["00:02:09", "00:02:14"]},
+        {"id": "q1-a4", "owner": "Marco", "task": "Collect the top five feature requests from customers", "due": "end of next week", "evidence": ["00:02:19", "00:02:27"]},
+        {"id": "q1-a5", "owner": "Aisha", "task": "Post the QA contractor role", "due": "Friday", "evidence": ["00:02:50"]}
+      ]
+    },
+    "onboarding": {
+      "decisions": [
+        {"id": "onb-d1", "text": "Go with option B (three short steps) and add a progress bar.", "evidence": ["00:00:41"]}
+      ],
+      "action_items": [
+        {"id": "onb-a1", "owner": "Sara", "task": "Final mockups with the progress bar", "due": "Tuesday", "evidence": ["00:00:46"]},
+        {"id": "onb-a2", "owner": "Bob", "task": "Add the three onboarding steps to the beta test plan", "due": null, "evidence": ["00:00:53"]}
+      ]
+    }
+  }
+}
