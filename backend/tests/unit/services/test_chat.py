@@ -5,6 +5,7 @@ from uuid import UUID
 import pytest
 
 from app.ai.answering import NOT_COVERED_ANSWER
+from app.domain.answer import ContextLine
 from app.domain.chat import ChatMessage, Role
 from app.domain.chunk import ChunkHit
 from app.domain.errors import ConversationNotFoundError, DependencyUnavailableError
@@ -20,6 +21,7 @@ from app.services.chat import (
     Meta,
     PreparedAnswer,
     Token,
+    merge_lines,
 )
 from tests.fakes import (
     FakeConversationRepository,
@@ -278,15 +280,16 @@ async def outcome_setup(
     return service, retriever
 
 
-async def test_action_item_questions_get_every_stored_item_instead_of_search() -> None:
+async def test_action_item_questions_get_every_stored_item_plus_the_search_hits() -> None:
     service, retriever = await outcome_setup(Route.ACTION_ITEMS)
 
     prepared = await service.prepare("What are the action items?")
 
-    assert retriever.searches == []
+    assert len(retriever.searches) == 1
     assert [(line.label, line.seq, line.speaker) for line in prepared.lines] == [
-        ("S1", 1, "Bob"),
-        ("S2", 3, "Marco"),
+        ("S1", 0, "Priya"),  # the search hit, merged in transcript order
+        ("S2", 1, "Bob"),
+        ("S3", 3, "Marco"),
     ]
 
 
@@ -295,7 +298,7 @@ async def test_a_person_limits_action_items_to_their_own() -> None:
 
     prepared = await service.prepare("What does Marco have to do?")
 
-    assert [line.seq for line in prepared.lines] == [3]
+    assert [line.seq for line in prepared.lines] == [0, 3]  # Bob's item is not included
 
 
 async def test_decision_questions_get_the_lines_of_stored_decisions() -> None:
@@ -303,8 +306,8 @@ async def test_decision_questions_get_the_lines_of_stored_decisions() -> None:
 
     prepared = await service.prepare("What did Bob agree to?")
 
-    assert retriever.searches == []
-    assert [line.seq for line in prepared.lines] == [2]
+    assert len(retriever.searches) == 1
+    assert [line.seq for line in prepared.lines] == [0, 2]
 
 
 async def test_without_stored_outcomes_the_question_falls_back_to_search() -> None:
@@ -322,3 +325,18 @@ async def test_other_routes_still_use_search() -> None:
     await service.prepare("Why the delay?")
 
     assert len(retriever.searches) == 1
+
+
+def test_merged_lines_keep_each_line_once_in_transcript_order_and_relabel() -> None:
+    first, second = uuid_for(1, 1), uuid_for(2, 2)
+
+    def line(meeting_id: UUID, seq: int) -> ContextLine:
+        return ContextLine("old", meeting_id, str(meeting_id), seq, "Priya", float(seq), "text")
+
+    merged = merge_lines([line(first, 5), line(first, 2)], [line(second, 1), line(first, 2)])
+
+    assert [(m.label, m.meeting_id, m.seq) for m in merged] == [
+        ("S1", first, 2),
+        ("S2", first, 5),
+        ("S3", second, 1),
+    ]

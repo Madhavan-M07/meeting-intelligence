@@ -1,8 +1,9 @@
 """Answering a question (docs/api.md, POST /chat): route -> retrieve -> answer -> check citations.
 
 What the model may use depends on the route: for `decisions` and `action_items`, the lines that the
-meetings' stored outcomes cite (ADR 0006), so a list is complete instead of whatever search finds;
-for every other route, and when no stored outcome matches, hybrid search (ADR 0004).
+meetings' stored outcomes cite (ADR 0006), so a list is complete instead of whatever search finds,
+plus the search hits, so a missed or weakly cited outcome still has its discussion in view;
+for every other route, hybrid search only (ADR 0004).
 
 Two phases, so no database connection is held while a slow model is still writing:
 `prepare` does every database read (including the conversation's recent messages);
@@ -13,7 +14,7 @@ router and the answer (short-term memory), so follow-ups like "and Chen?" work.
 """
 
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 from app.ai.answering import (
@@ -130,16 +131,15 @@ class ChatService:
         scope_ids = scope or ()
         speakers = await self._meetings.speaker_names(scope_ids)
         routed = await self._router.route(question, history, speakers)
-        lines = await self._outcome_lines(routed, scope_ids) or await self._search(
-            routed, scope_ids
-        )
+        outcome_lines = await self._outcome_lines(routed, scope_ids)
+        lines = merge_lines(outcome_lines, await self._search(routed, scope_ids))
         return PreparedAnswer(question, routed, lines, history, cid, is_new, scope)
 
     async def _outcome_lines(
         self, routed: RoutedQuestion, scope_ids: Sequence[UUID]
     ) -> tuple[ContextLine, ...]:
         """Empty for other routes, and when no stored outcome matches (e.g. a meeting
-        processed before extraction existed): the caller then searches instead.
+        processed before extraction existed): search alone then answers.
         """
         kind = OUTCOME_ROUTES.get(routed.route)
         if kind is None:
@@ -225,6 +225,18 @@ def number_lines(
         (meeting_id, titles[meeting_id], [lines[seq] for seq in sorted(lines)])
         for meeting_id, lines in lines_by_meeting.items()
     )
+
+
+def merge_lines(*line_sets: Sequence[ContextLine]) -> tuple[ContextLine, ...]:
+    """One context from several: each line once, meetings in order of first appearance, lines in
+    transcript order, relabelled S1, S2, ...
+    """
+    by_meeting: dict[UUID, dict[int, ContextLine]] = {}
+    for lines in line_sets:
+        for line in lines:
+            by_meeting.setdefault(line.meeting_id, {}).setdefault(line.seq, line)
+    ordered = [lines[seq] for lines in by_meeting.values() for seq in sorted(lines)]
+    return tuple(replace(line, label=f"S{n}") for n, line in enumerate(ordered, start=1))
 
 
 def number_utterances(

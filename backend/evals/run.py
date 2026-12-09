@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from app.ai.answering import label_lines
+from app.ai.answering import NOT_COVERED_ANSWER, label_lines
 from app.ai.embedder import FastEmbedEmbedder
 from app.ai.errors import ModelCallError
 from app.ai.fallback import FallbackLLMClient
@@ -460,7 +460,9 @@ def format_misses(report: Report) -> str:
         if not q.answerable and run.answered:
             lines.append(f"  not refused      {q.id}: {q.question}")
         if q.answerable and not run.answered:
-            lines.append(f"  declined         {q.id}: {q.question}")
+            # Uncited: an answer with no valid citation, which the app shows as not answered.
+            kind = "declined" if run.answer.strip() == NOT_COVERED_ANSWER else "uncited"
+            lines.append(f"  {kind:<16} {q.id}: {q.question}")
     for e in report.extraction:
         lines += [f"  missed {e.kind:<12} {gid}" for gid in e.missed]
         lines += [f"  extra {e.kind:<13} {text}" for text in e.extra]
