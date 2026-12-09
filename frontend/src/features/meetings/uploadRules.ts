@@ -42,6 +42,23 @@ export function titleFromFilename(filename: string): string {
     .trim()
 }
 
+const ISO_DATE_IN_NAME = /(?:^|\D)(\d{4})-(\d{2})-(\d{2})(?!\d)/
+
+/**
+ * `2026-12-09-beta-review.txt` → `2026-12-09`: a suggested meeting date, or null when the name holds
+ * no real YYYY-MM-DD date (2026-02-30 is not one).
+ */
+export function dateFromFilename(filename: string): string | null {
+  const match = ISO_DATE_IN_NAME.exec(filename)
+  if (!match) return null
+  const [, year = '', month = '', day = ''] = match
+  const iso = `${year}-${month}-${day}`
+  const parsed = new Date(`${iso}T00:00:00Z`)
+  // Date rolls 2026-02-30 over to March, so a real date reads back unchanged
+  const real = !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(iso)
+  return real ? iso : null
+}
+
 function hasExtension(file: File, extensions: readonly string[]): boolean {
   const name = file.name.toLowerCase()
   return extensions.some((extension) => name.endsWith(extension))

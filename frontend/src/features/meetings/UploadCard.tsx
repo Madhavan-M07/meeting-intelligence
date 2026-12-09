@@ -9,7 +9,13 @@ import { ListeningStatus } from './ListeningStatus'
 import { TranscriptReview } from './TranscriptReview'
 import { UploadError, UploadSuccess } from './UploadResult'
 import { useTranscribeAudio, useUploadMeeting } from './queries'
-import { MAX_TITLE_LENGTH, checkFile, isAudioFile, titleFromFilename } from './uploadRules'
+import {
+  MAX_TITLE_LENGTH,
+  checkFile,
+  dateFromFilename,
+  isAudioFile,
+  titleFromFilename,
+} from './uploadRules'
 import './UploadCard.css'
 
 /** A draft transcript made from a recording, being reviewed before upload. */
@@ -42,6 +48,9 @@ export function UploadCard({ onUploaded }: { onUploaded?: (meetingId: string) =>
     const problem = chosen ? checkFile(chosen) : null
     setFileProblem(problem)
     setFile(problem ? null : (chosen ?? null))
+    // A date in the file name is only a suggestion: it fills the field, which the user can change.
+    const suggestedDate = chosen && !problem ? dateFromFilename(chosen.name) : null
+    if (suggestedDate) setMeetingDate(suggestedDate)
     if (!chosen) formRef.current?.reset()
   }
 

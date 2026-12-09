@@ -24,7 +24,8 @@ API shapes are in [api.md](api.md); tables are in [data-model.md](data-model.md)
 - `NOTE` / `STYLE` / `REGION` blocks and formatting tags (`<i>`, `<c>`) are ignored.
 
 **Limits:** UTF-8 text, max **5 MB**, max **20,000 utterances** per file.
-**Optional fields with the upload:** `title` (defaults to the file name), `meeting_date`.
+**Optional fields with the upload:** `title` (defaults to the file name), `meeting_date` (the upload form
+fills it in from a YYYY-MM-DD date in the file name; the user can change or clear it).
 
 **Invalid files** are rejected immediately with the line numbers that failed, e.g.
 *"Line 14: missing timestamp. Line 30: timestamp goes backwards."* Nothing is stored.

@@ -4,6 +4,7 @@ import {
   MAX_AUDIO_BYTES,
   MAX_UPLOAD_BYTES,
   checkFile,
+  dateFromFilename,
   isAudioFile,
   titleFromFilename,
 } from './uploadRules'
@@ -26,6 +27,20 @@ describe('upload rules', () => {
 
   it('makes a readable title from the file name', () => {
     expect(titleFromFilename('beta-launch_sync.txt')).toBe('beta launch sync')
+  })
+})
+
+describe('dateFromFilename', () => {
+  it('finds a YYYY-MM-DD date anywhere in the name', () => {
+    expect(dateFromFilename('2026-12-09-beta-review.txt')).toBe('2026-12-09')
+    expect(dateFromFilename('standup_2026-02-28.wav')).toBe('2026-02-28')
+  })
+
+  it('returns null when there is no real date', () => {
+    expect(dateFromFilename('beta-review.txt')).toBeNull()
+    expect(dateFromFilename('2026-02-30-review.txt')).toBeNull()
+    expect(dateFromFilename('2026-13-01-review.txt')).toBeNull()
+    expect(dateFromFilename('12026-12-09.txt')).toBeNull()
   })
 })
 

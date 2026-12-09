@@ -46,6 +46,39 @@ describe('UploadCard', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('fills the date from the file name, and sends the date the user changed it to', async () => {
+    const sent: { meetingDate?: FormDataEntryValue | null } = {}
+    stubApi({
+      '/api/v1/meetings': (_url, init) => {
+        if (!(init?.body instanceof FormData)) throw new Error('expected a multipart upload')
+        sent.meetingDate = init.body.get('meeting_date')
+        return Response.json(
+          {
+            id: 'new',
+            title: 'review',
+            status: 'processing',
+            utterance_count: 1,
+            speakers: ['A'],
+            duration_s: 1,
+          },
+          { status: 202 },
+        )
+      },
+    })
+    renderCard()
+
+    await chooseFile('2026-12-09-review.txt')
+    const date = screen.getByLabelText('Meeting date')
+    expect(date).toHaveValue('2026-12-09')
+
+    await userEvent.clear(date)
+    await userEvent.type(date, '2026-12-08')
+    await userEvent.click(screen.getByRole('button', { name: /Upload and analyse/ }))
+
+    expect(await screen.findByRole('link', { name: 'Open' })).toBeInTheDocument()
+    expect(sent.meetingDate).toBe('2026-12-08')
+  })
+
   it('lists the lines the server could not parse', async () => {
     stubApi({
       '/api/v1/meetings': () =>
