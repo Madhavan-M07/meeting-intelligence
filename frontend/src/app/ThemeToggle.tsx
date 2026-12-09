@@ -18,6 +18,7 @@ export function ThemeToggle() {
       variant="ghost"
       iconOnly
       icon={theme === 'dark' ? 'sun' : 'moon'}
+      className="topbar__theme"
       onClick={toggle}
       aria-label={`Switch to ${next} theme`}
       title={`Switch to ${next} theme`}

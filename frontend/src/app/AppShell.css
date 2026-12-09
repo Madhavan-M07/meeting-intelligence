@@ -361,6 +361,21 @@
     width: auto;
   }
 
+  /* Smaller and without a background: on touch screens a tap leaves :hover stuck on. */
+  .topbar__theme,
+  .topbar__theme:hover:not(:disabled) {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .topbar__theme svg {
+    width: 18px;
+    height: 18px;
+  }
+
   .shell__content {
     padding: var(--space-4);
   }
