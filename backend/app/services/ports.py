@@ -25,7 +25,7 @@ from app.domain.meeting import (
     SpeakerTalkTime,
     SummaryStatus,
 )
-from app.domain.outcomes import MeetingOutcomes
+from app.domain.outcomes import MeetingLines, MeetingOutcomes, OutcomeKind
 from app.domain.routing import RoutedQuestion
 from app.domain.transcript import HeardAudio, Utterance, UtterancePage
 
@@ -64,6 +64,10 @@ class MeetingRepository(Protocol):
     ) -> None: ...
 
     async def outcomes(self, meeting_id: UUID) -> MeetingOutcomes: ...
+
+    async def outcome_lines(
+        self, kind: OutcomeKind, meeting_ids: Sequence[UUID] = (), person: str | None = None
+    ) -> tuple[MeetingLines, ...]: ...
 
     async def fail_interrupted_summaries(self) -> int: ...
 

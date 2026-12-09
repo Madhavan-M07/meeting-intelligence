@@ -32,7 +32,9 @@ from app.domain.outcomes import (
     ActionItem,
     ActionItemStatus,
     Decision,
+    MeetingLines,
     MeetingOutcomes,
+    OutcomeKind,
     OutcomeSource,
 )
 from app.domain.routing import Route, RoutedQuestion
@@ -168,6 +170,30 @@ class FakeMeetingRepository:
                 for a in saved.action_items
             ),
         )
+
+    async def outcome_lines(
+        self, kind: OutcomeKind, meeting_ids: Sequence[UUID] = (), person: str | None = None
+    ) -> tuple[MeetingLines, ...]:
+        groups = []
+        for meeting_id, saved in self.saved_outcomes.items():
+            meeting = self.meetings[meeting_id]
+            if meeting.status is not MeetingStatus.READY or (
+                meeting_ids and meeting_id not in meeting_ids
+            ):
+                continue
+            if kind is OutcomeKind.DECISIONS:
+                cited = [
+                    d.source_seqs for d in saved.decisions if not person or person in d.made_by
+                ]
+            else:
+                cited = [
+                    a.source_seqs for a in saved.action_items if not person or a.owner == person
+                ]
+            seqs = {seq for item in cited for seq in item}
+            if seqs:
+                lines = tuple(u for u in self.transcripts[meeting_id].utterances if u.seq in seqs)
+                groups.append(MeetingLines(meeting_id, meeting.title, lines))
+        return tuple(groups)
 
     async def fail_interrupted_summaries(self) -> int:
         interrupted = [

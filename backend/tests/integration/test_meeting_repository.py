@@ -12,7 +12,13 @@ from app.db.meeting_repository import SqlMeetingRepository
 from app.db.models import Base, MeetingRow, UtteranceRow
 from app.domain.errors import InvalidCursorError
 from app.domain.meeting import MeetingStatus, MeetingSummary, NewMeeting, SummaryStatus
-from app.domain.outcomes import ActionItemStatus, NewActionItem, NewDecision, OutcomeSource
+from app.domain.outcomes import (
+    ActionItemStatus,
+    NewActionItem,
+    NewDecision,
+    OutcomeKind,
+    OutcomeSource,
+)
 from app.ingestion.txt_parser import parse_txt
 
 pytestmark = pytest.mark.anyio
@@ -310,3 +316,33 @@ async def test_a_meeting_without_outcomes_has_empty_lists(session: AsyncSession)
     outcomes = await repository.outcomes(meeting.id)
 
     assert (outcomes.decisions, outcomes.action_items) == ((), ())
+
+
+async def test_outcome_lines_are_the_cited_lines_of_ready_meetings(
+    session: AsyncSession,
+) -> None:
+    repository = SqlMeetingRepository(session)
+    ready = await repository.add(new_meeting("Ready"))
+    await repository.set_status(ready.id, MeetingStatus.READY)
+    processing = await repository.add(new_meeting("Processing"))
+    summary = MeetingSummary(
+        "s",
+        (),
+        decisions=(NewDecision("Ship Tuesday", ("Priya",), (2, 0), 1.0),),
+        action_items=(
+            NewActionItem("Finish QA", "Bob", None, (1,), 9.0),
+            NewActionItem("Plan launch", "Priya", None, (2,), 15.0),
+        ),
+    )
+    for meeting in (ready, processing):
+        await repository.save_summary(meeting.id, summary, "summary_v2")
+
+    [group] = await repository.outcome_lines(OutcomeKind.DECISIONS)
+    assert (group.meeting_id, group.meeting_title) == (ready.id, "Ready")
+    assert [u.seq for u in group.utterances] == [0, 2]
+
+    [bobs] = await repository.outcome_lines(OutcomeKind.ACTION_ITEMS, person="Bob")
+    assert [(u.seq, u.speaker) for u in bobs.utterances] == [(1, "Bob")]
+
+    assert await repository.outcome_lines(OutcomeKind.DECISIONS, person="Bob") == ()
+    assert await repository.outcome_lines(OutcomeKind.DECISIONS, [processing.id]) == ()

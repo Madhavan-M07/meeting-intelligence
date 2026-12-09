@@ -1,5 +1,9 @@
 """Answering a question (docs/api.md, POST /chat): route -> retrieve -> answer -> check citations.
 
+What the model may use depends on the route: for `decisions` and `action_items`, the lines that the
+meetings' stored outcomes cite (ADR 0006), so a list is complete instead of whatever search finds;
+for every other route, and when no stored outcome matches, hybrid search (ADR 0004).
+
 Two phases, so no database connection is held while a slow model is still writing:
 `prepare` does every database read (including the conversation's recent messages);
 `answer` talks to the model, then saves the question and answer in one short transaction.
@@ -8,7 +12,7 @@ Memory: the conversation is saved (episodic memory) and its last few messages ar
 router and the answer (short-term memory), so follow-ups like "and Chen?" work.
 """
 
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -25,7 +29,8 @@ from app.domain.chat import ChatMessage
 from app.domain.chunk import ChunkHit, SearchFilters
 from app.domain.conversation import Exchange
 from app.domain.errors import ConversationNotFoundError
-from app.domain.routing import RoutedQuestion
+from app.domain.outcomes import OutcomeKind
+from app.domain.routing import Route, RoutedQuestion
 from app.domain.transcript import Utterance
 from app.services.ports import (
     ConversationRepository,
@@ -38,6 +43,11 @@ from app.services.ports import (
 
 # Short-term memory: how many recent messages of the conversation the models see.
 SHORT_TERM_MESSAGES = HISTORY_MESSAGES
+# Routes answered from stored outcomes (ADR 0006) instead of search
+OUTCOME_ROUTES = {
+    Route.DECISIONS: OutcomeKind.DECISIONS,
+    Route.ACTION_ITEMS: OutcomeKind.ACTION_ITEMS,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,14 +130,32 @@ class ChatService:
         scope_ids = scope or ()
         speakers = await self._meetings.speaker_names(scope_ids)
         routed = await self._router.route(question, history, speakers)
-        # Until stored outcomes exist (extraction milestone), every route is answered from search.
+        lines = await self._outcome_lines(routed, scope_ids) or await self._search(
+            routed, scope_ids
+        )
+        return PreparedAnswer(question, routed, lines, history, cid, is_new, scope)
+
+    async def _outcome_lines(
+        self, routed: RoutedQuestion, scope_ids: Sequence[UUID]
+    ) -> tuple[ContextLine, ...]:
+        """Empty for other routes, and when no stored outcome matches (e.g. a meeting
+        processed before extraction existed): the caller then searches instead.
+        """
+        kind = OUTCOME_ROUTES.get(routed.route)
+        if kind is None:
+            return ()
+        groups = await self._meetings.outcome_lines(kind, scope_ids, routed.speaker)
+        return number_utterances((g.meeting_id, g.meeting_title, g.utterances) for g in groups)
+
+    async def _search(
+        self, routed: RoutedQuestion, scope_ids: Sequence[UUID]
+    ) -> tuple[ContextLine, ...]:
         filters = SearchFilters(
-            meeting_ids=scope_ids,
+            meeting_ids=tuple(scope_ids),
             speakers=(routed.speaker,) if routed.speaker else (),
         )
         hits = await self._retriever.search(routed.standalone_question, filters)
-        lines = number_lines(hits, await self._utterances_of(hits))
-        return PreparedAnswer(question, routed, lines, history, cid, is_new, scope)
+        return number_lines(hits, await self._utterances_of(hits))
 
     async def answer(self, prepared: PreparedAnswer) -> AsyncIterator[ChatEvent]:
         """Stream the answer, then save it. Raises DependencyUnavailableError if no model can
@@ -193,15 +221,21 @@ def number_lines(
         lines = lines_by_meeting.setdefault(hit.meeting_id, {})
         for utterance in chunk_lines:
             lines[utterance.seq] = utterance
+    return number_utterances(
+        (meeting_id, titles[meeting_id], [lines[seq] for seq in sorted(lines)])
+        for meeting_id, lines in lines_by_meeting.items()
+    )
 
+
+def number_utterances(
+    groups: Iterable[tuple[UUID, str, Sequence[Utterance]]],
+) -> tuple[ContextLine, ...]:
+    """Label lines S1, S2, ... across meetings, keeping the given order."""
     numbered: list[ContextLine] = []
-    for meeting_id, lines in lines_by_meeting.items():
-        for seq in sorted(lines):
-            u = lines[seq]
+    for meeting_id, title, utterances in groups:
+        for u in utterances:
             label = f"S{len(numbered) + 1}"
             numbered.append(
-                ContextLine(
-                    label, meeting_id, titles[meeting_id], seq, u.speaker, u.start_s, u.text
-                )
+                ContextLine(label, meeting_id, title, u.seq, u.speaker, u.start_s, u.text)
             )
     return tuple(numbered)

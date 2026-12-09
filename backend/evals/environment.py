@@ -26,7 +26,7 @@ from app.domain.chat import ChatMessage
 from app.domain.meeting import MeetingStatus, MeetingSummary
 from app.domain.transcript import Utterance
 from app.services.ingestion import IngestionService
-from app.services.ports import Embedder, UnitOfWork
+from app.services.ports import Embedder, Summarizer, UnitOfWork
 from app.services.processing import MeetingProcessor
 from evals.dataset import SAMPLE_TRANSCRIPTS_DIR, SampleMeeting
 
@@ -73,8 +73,10 @@ async def _create_database_if_missing(url: str) -> None:
         await admin.dispose()
 
 
-class _NoSummary:
-    """Summaries are not evaluated here; skipping them keeps loading free of model calls."""
+class NoSummary:
+    """For a retrieval-only run: skipping the summary and outcomes keeps loading free of model
+    calls. The decisions and action items routes then fall back to search.
+    """
 
     version = "eval-skip"
 
@@ -86,12 +88,14 @@ async def load_meetings(
     meetings: Mapping[str, SampleMeeting],
     unit_of_work: Callable[[], UnitOfWork],
     embedder: Embedder,
+    summarizer: Summarizer,
     settings: Settings,
 ) -> dict[str, UUID]:
-    """Upload and index every sample meeting with the app's own services.
+    """Upload and index every sample meeting with the app's own services, then write its
+    summary and outcomes with `summarizer` (one model call per meeting, as in the app).
     Returns the database id per meeting key.
     """
-    processor = MeetingProcessor(unit_of_work, embedder, _NoSummary())
+    processor = MeetingProcessor(unit_of_work, embedder, summarizer)
     ids: dict[str, UUID] = {}
     for key, sample in meetings.items():
         content = (SAMPLE_TRANSCRIPTS_DIR / sample.filename).read_bytes()

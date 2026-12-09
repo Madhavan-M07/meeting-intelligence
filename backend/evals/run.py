@@ -8,7 +8,8 @@ Needs Postgres (`docker compose up -d db`). Uses its own database, `meetings_eva
 every run. Each stage is measured on its own, so a drop points at the stage that caused it:
 
 - retrieval: recall@5, precision@5, MRR, searching with each question's gold scope and speaker
-- chat: every question goes once through the app's full chat pipeline (route, search, answer);
+- chat: every question goes once through the app's full chat pipeline (route, context, answer),
+  after each sample meeting got its summary and outcomes from the app's own extraction;
   router accuracy and refusal correctness (unanswerable questions) come from that run
 - judge: an LLM grades each answer to an answerable question: faithfulness, citation accuracy,
   correctness against the reference answer. Gemini only, never the small fallback model.
@@ -35,6 +36,7 @@ from app.ai.errors import ModelCallError
 from app.ai.fallback import FallbackLLMClient
 from app.ai.gemini import GeminiClient
 from app.ai.router import QuestionRouter
+from app.ai.summarizer import MeetingSummarizer
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory
 from app.db.unit_of_work import SqlUnitOfWork
@@ -47,6 +49,7 @@ from app.services.chat import ChatService, Done, Token
 from app.services.ports import Embedder
 from evals.dataset import GoldQuestion, GoldSet, load_gold_set
 from evals.environment import (
+    NoSummary,
     RecordingModel,
     eval_database_url,
     load_meetings,
@@ -307,8 +310,11 @@ async def run(settings: Settings, options: Options) -> Report:
     llm = FallbackLLMClient(model_clients(settings, report.models_answered))
     judge_model = _judge_model(settings, options, report.judge_answered)
     try:
-        ids = await load_meetings(gold.meetings, unit_of_work, embedder, settings)
+        summarizer = NoSummary() if options.retrieval_only else MeetingSummarizer(llm)
+        ids = await load_meetings(gold.meetings, unit_of_work, embedder, summarizer, settings)
         print(f"Indexed {len(ids)} sample meetings; running {len(gold.questions)} questions.")
+        if not options.retrieval_only:
+            await _print_extracted(ids, unit_of_work)
         report.retrieval = await evaluate_retrieval(gold, ids, unit_of_work, embedder)
         if not options.retrieval_only:
             print("Asking every question through the chat pipeline...")
@@ -324,6 +330,17 @@ async def run(settings: Settings, options: Options) -> Report:
             await judge_model.aclose()
         await engine.dispose()
     return report
+
+
+async def _print_extracted(ids: dict[str, UUID], unit_of_work: Callable[[], SqlUnitOfWork]) -> None:
+    """How many outcomes each meeting got: none means its outcome questions fall back to search."""
+    for key, meeting_id in ids.items():
+        async with unit_of_work() as uow:
+            outcomes = await uow.meetings.outcomes(meeting_id)
+        print(
+            f"  {key}: {len(outcomes.decisions)} decisions, "
+            f"{len(outcomes.action_items)} action items extracted"
+        )
 
 
 def _judge_model(
@@ -452,8 +469,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     options = Options(args.retrieval_only, not args.no_judge, args.judge_model, args.pause)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
-    # Summaries are skipped on purpose (see environment._NoSummary); indexing errors still show.
-    logging.getLogger("app.services.processing").setLevel(logging.ERROR)
+    if options.retrieval_only:
+        # Summaries are skipped on purpose (environment.NoSummary); indexing errors still show.
+        logging.getLogger("app.services.processing").setLevel(logging.ERROR)
 
     reset_database(eval_database_url(settings.database_url))
     report = asyncio.run(run(settings, options))

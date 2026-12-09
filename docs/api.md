@@ -375,6 +375,8 @@ so retrieval works on full meaning. This is how conversation context is handled 
 | Route | Context given to the model |
 |---|---|
 | `factual_qa`, `speaker_specific` | Hybrid search + RRF top 5–8 chunks (with speaker filter if set) |
-| `decisions`, `action_items` | Stored decisions/action items + their source lines |
+| `decisions`, `action_items` | The source lines of every stored decision / action item in scope (with a speaker: only theirs: action items they own, decisions they made). No stored outcome matches (e.g. a meeting processed before extraction) → hybrid search, as above |
 | `summary` (one meeting) | Stored summary + full transcript |
 | `summary` (many meetings) | Stored summaries of each meeting in scope |
+
+The `summary` routes still use hybrid search for now; the rows above are the plan.

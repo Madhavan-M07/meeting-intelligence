@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
+from app.domain.transcript import Utterance
+
 
 class ActionItemStatus(StrEnum):
     OPEN = "open"
@@ -70,3 +72,17 @@ class MeetingOutcomes:
     @property
     def open_action_item_count(self) -> int:
         return sum(item.status is ActionItemStatus.OPEN for item in self.action_items)
+
+
+class OutcomeKind(StrEnum):
+    DECISIONS = "decisions"
+    ACTION_ITEMS = "action_items"
+
+
+@dataclass(frozen=True, slots=True)
+class MeetingLines:
+    """Transcript lines of one meeting, in order: e.g. the lines its outcomes cite."""
+
+    meeting_id: UUID
+    meeting_title: str
+    utterances: tuple[Utterance, ...]

@@ -8,7 +8,8 @@ from app.ai.answering import NOT_COVERED_ANSWER
 from app.domain.chat import ChatMessage, Role
 from app.domain.chunk import ChunkHit
 from app.domain.errors import ConversationNotFoundError, DependencyUnavailableError
-from app.domain.meeting import MeetingStatus, NewMeeting
+from app.domain.meeting import MeetingStatus, MeetingSummary, NewMeeting
+from app.domain.outcomes import NewActionItem, NewDecision
 from app.domain.routing import Route, RoutedQuestion
 from app.ingestion.txt_parser import parse_txt
 from app.services.chat import (
@@ -245,3 +246,79 @@ async def test_nothing_is_saved_when_the_model_fails() -> None:
     with pytest.raises(DependencyUnavailableError):
         await events(service, prepared)
     assert conversations.conversations == {}
+
+
+# --- prepare: stored outcomes (ADR 0006) ---------------------------------------------------------
+
+OUTCOMES = MeetingSummary(
+    "Ship Monday.",
+    (),
+    decisions=(NewDecision("Ship on Monday", ("Priya", "Bob"), (2,), 15.0),),
+    action_items=(
+        NewActionItem("Finish QA", "Bob", "Monday", (1,), 9.0),
+        NewActionItem("Look into SSO", "Marco", None, (3,), 20.0),
+    ),
+)
+
+
+async def outcome_setup(
+    route: Route, speaker: str | None = None, save: bool = True
+) -> tuple[ChatService, FakeRetriever]:
+    repository = FakeMeetingRepository()
+    meeting_id = await ready_meeting(repository)
+    if save:
+        await repository.save_summary(meeting_id, OUTCOMES, "summary_v2")
+    retriever = FakeRetriever([hit(meeting_id, 0, 0)])
+    conversations = FakeConversationRepository()
+    uow = FakeUnitOfWork(repository, conversations=conversations)
+    router = FakeRouter(RoutedQuestion(route, speaker, "question"))
+    service = ChatService(
+        repository, conversations, retriever, router, FakeLLMClient(), lambda: uow
+    )
+    return service, retriever
+
+
+async def test_action_item_questions_get_every_stored_item_instead_of_search() -> None:
+    service, retriever = await outcome_setup(Route.ACTION_ITEMS)
+
+    prepared = await service.prepare("What are the action items?")
+
+    assert retriever.searches == []
+    assert [(line.label, line.seq, line.speaker) for line in prepared.lines] == [
+        ("S1", 1, "Bob"),
+        ("S2", 3, "Marco"),
+    ]
+
+
+async def test_a_person_limits_action_items_to_their_own() -> None:
+    service, _ = await outcome_setup(Route.ACTION_ITEMS, speaker="Marco")
+
+    prepared = await service.prepare("What does Marco have to do?")
+
+    assert [line.seq for line in prepared.lines] == [3]
+
+
+async def test_decision_questions_get_the_lines_of_stored_decisions() -> None:
+    service, retriever = await outcome_setup(Route.DECISIONS, speaker="Bob")
+
+    prepared = await service.prepare("What did Bob agree to?")
+
+    assert retriever.searches == []
+    assert [line.seq for line in prepared.lines] == [2]
+
+
+async def test_without_stored_outcomes_the_question_falls_back_to_search() -> None:
+    service, retriever = await outcome_setup(Route.ACTION_ITEMS, save=False)
+
+    prepared = await service.prepare("What are the action items?")
+
+    assert len(retriever.searches) == 1
+    assert [line.seq for line in prepared.lines] == [0]
+
+
+async def test_other_routes_still_use_search() -> None:
+    service, retriever = await outcome_setup(Route.FACTUAL_QA)
+
+    await service.prepare("Why the delay?")
+
+    assert len(retriever.searches) == 1

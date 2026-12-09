@@ -32,7 +32,9 @@ from app.domain.outcomes import (
     ActionItem,
     ActionItemStatus,
     Decision,
+    MeetingLines,
     MeetingOutcomes,
+    OutcomeKind,
     OutcomeSource,
 )
 from app.domain.transcript import SourceFormat, Utterance, UtterancePage
@@ -296,6 +298,49 @@ class SqlMeetingRepository:
                 for row in action_items
             ),
         )
+
+    async def outcome_lines(
+        self, kind: OutcomeKind, meeting_ids: Sequence[UUID] = (), person: str | None = None
+    ) -> tuple[MeetingLines, ...]:
+        """The transcript lines that the stored decisions or action items cite, of `ready`
+        meetings (all of them, or only `meeting_ids`). With `person`, only their outcomes: the
+        owner of an action item, or one of the people who made a decision. Oldest meeting first,
+        lines in transcript order.
+        """
+        cited = await self._cited_seqs(kind, meeting_ids, person)
+        groups: list[MeetingLines] = []
+        for (meeting_id, title), seqs in cited.items():
+            rows = await self._session.scalars(
+                select(UtteranceRow)
+                .where(UtteranceRow.meeting_id == meeting_id, UtteranceRow.seq.in_(seqs))
+                .order_by(UtteranceRow.seq)
+            )
+            groups.append(MeetingLines(meeting_id, title, tuple(_to_utterance(r) for r in rows)))
+        return tuple(groups)
+
+    async def _cited_seqs(
+        self, kind: OutcomeKind, meeting_ids: Sequence[UUID], person: str | None
+    ) -> dict[tuple[UUID, str], set[int]]:
+        if kind is OutcomeKind.DECISIONS:
+            meeting_id_column, seqs_column = DecisionRow.meeting_id, DecisionRow.source_seqs
+            matches_person = DecisionRow.made_by.contains([person])
+        else:
+            meeting_id_column, seqs_column = ActionItemRow.meeting_id, ActionItemRow.source_seqs
+            matches_person = ActionItemRow.owner == person
+        query = (
+            select(meeting_id_column, seqs_column, MeetingRow.title)
+            .join(MeetingRow, MeetingRow.id == meeting_id_column)
+            .where(MeetingRow.status == MeetingStatus.READY.value)
+            .order_by(MeetingRow.meeting_date.asc().nulls_last(), MeetingRow.created_at)
+        )
+        if meeting_ids:
+            query = query.where(meeting_id_column.in_(meeting_ids))
+        if person is not None:
+            query = query.where(matches_person)
+        cited: dict[tuple[UUID, str], set[int]] = {}
+        for meeting_id, seqs, title in await self._session.execute(query):
+            cited.setdefault((meeting_id, title), set()).update(seqs)
+        return cited
 
     async def _lines_by_seq(self, meeting_id: UUID, seqs: set[int]) -> dict[int, OutcomeSource]:
         if not seqs:
