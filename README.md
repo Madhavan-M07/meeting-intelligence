@@ -471,6 +471,27 @@ ADR, not just a code change.
 - On deployment it assumed the default Render URLs; they belonged to other apps, and checking the live build
   showed the frontend calling someone else's API.
 
+### Keeping it repeatable
+
+The rules live in the repo, not in my head or a chat: [CLAUDE.md](CLAUDE.md) (layers, conventions, what not to
+touch), the ADRs (why each choice was made) and the eval set (whether a change made answers worse). Any new
+session, or another developer's AI tool, starts from the same rules, so the code stays consistent.
+
+### My do's and don'ts
+
+**Do**
+- Decide the design first and write it down; then ask for code.
+- Work in small steps: one feature, read the diff, run the checks, then the next one.
+- Ask for the real test and lint output, not "it should work".
+- Check its claims against the code and the running app (that is how the 150 vs 400 tokens and the Render URLs
+  were caught).
+
+**Don't**
+- Let it pick the architecture, models or new dependencies.
+- Accept a change I haven't read, or let it commit and push for me.
+- Paste secrets or API keys into the chat.
+- Change prompts or retrieval without running the eval before and after.
+
 ---
 
 ## h. What I'd do differently with more time
