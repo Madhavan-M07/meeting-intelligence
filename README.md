@@ -263,17 +263,55 @@ Request and response shapes, events and errors: [docs/api.md](docs/api.md).
 
 ## c. Productionizing and scaling on a hyperscaler
 
-_To be written by the author._
+Today it runs on free tiers (Render + Neon + Gemini free). On a hyperscaler I would use **GCP**: the app already
+uses Gemini, and Vertex AI gives the same models on a paid tier where prompts are not used for training.
 
-<!-- Topics to cover in your own words:
-     - Hosting: which managed services (containers, Postgres + pgvector, secrets, object storage for uploads)
-     - Background work: moving ingestion/extraction to a queue + workers
-     - Scaling: what scales horizontally, where the bottlenecks are (LLM rate limits, embeddings, DB)
-     - Security: auth, multi-tenancy, PII in transcripts, data retention
-     - Reliability: retries, timeouts, fallbacks, migrations, backups
-     - Observability in production: tracing, dashboards, alerts, cost monitoring
-     - CI/CD and environments
-     - Cost estimate per meeting / per question -->
+**Hosting**
+
+| Part | Today | On GCP |
+|---|---|---|
+| API | Render web service, 1 instance, sleeps | **Cloud Run**, min 1 instance, autoscaling on concurrency |
+| Background work | FastAPI `BackgroundTasks` inside the API process | **Cloud Tasks** (or Pub/Sub) + a separate **Cloud Run worker** for indexing and extraction |
+| Database | Neon Postgres + pgvector | **Cloud SQL for PostgreSQL** (pgvector supported), HA, point-in-time recovery; AlloyDB if vector search outgrows it |
+| Audio uploads | Sent straight to the API | **Cloud Storage**, uploaded with signed URLs, deleted after transcription |
+| Frontend | Render static site | **Cloud Storage + Cloud CDN** (or Firebase Hosting) |
+| Models | Gemini free tier, Ollama fallback locally | **Vertex AI Gemini** (paid, quotas raised); keep the fallback chain for outages |
+| Secrets | Render env vars | **Secret Manager** |
+
+**What has to change in the code first**
+- **Auth and tenancy:** every meeting and conversation gets an owner (user or team) and every query filters by
+  it. Login via the company's identity provider (OIDC). This is the biggest gap today: the demo has no login.
+- **A real job queue:** today a deploy or crash mid-processing leaves a meeting in `processing`. A queue with
+  retries and idempotent steps (the steps already replace their own output) fixes that.
+- **Migrations as a release step**, not at container start, once there is more than one instance.
+- **Rate limits per user**, so one client cannot use the whole model quota.
+
+**Scaling: where the limits are**
+- The API is stateless, so it scales out. Each question is 2 model calls (route, answer) + 1 local embedding +
+  2 SQL searches; each meeting is 1 model call + local embeddings
+  ([api.md](docs/api.md#part-b--backend--ai)).
+- **The first bottleneck is the model quota and latency**, not our servers. Ways round it: higher Vertex quotas,
+  skipping the routing call for obvious questions, caching answers to repeated questions per meeting.
+- **Embeddings** run on CPU inside the process (~330 MB peak while indexing). At volume they move to the
+  workers only, or to a managed embedding endpoint.
+- **Database:** one HNSW index serves all meetings. With many tenants: filter by tenant inside the search,
+  partition by tenant, add read replicas for search.
+
+**Security and data**
+- Transcripts are personal data: encryption at rest (default on GCP), a retention period with automatic
+  deletion, delete on request (`DELETE /meetings/{id}` exists), audit log of who read what.
+- Prompt injection: transcript text is already passed as data with labelled lines, and citations are checked
+  after the answer; keep both.
+
+**Observability**
+- Every answer already stores a trace (route, hits and scores, model, time per stage). In production: export
+  them as OpenTelemetry traces, plus dashboards and alerts for error rate, latency, model fallbacks and 429s.
+- Track tokens and cost per question (not traced yet), and run the eval set in CI on prompt or retrieval
+  changes, with the model calls behind a budget.
+
+**Environments and delivery:** CI already runs format, lint, types, tests (with Postgres) and image builds. Add a
+staging environment, deploy images by tag, run migrations as a release step, roll back by redeploying the
+previous image.
 
 ---
 
@@ -320,7 +358,20 @@ Conditions of this run:
 - The sample corpus is small (3 meetings, 11 chunks), so retrieval metrics mostly guard against regressions.
 - Single run; extraction F1 moved between 0.35 and 0.70 across runs of the same code.
 
-_Author's notes on the approach: to be written._
+**Notes on the approach**
+- **Meetings are conversations, so chunks follow speakers.** Chunking by speaker turn keeps a question next to
+  its answer and gives every chunk a speaker and a time range, which is what a citation needs.
+- **Hybrid search is there for names and exact words.** Meetings are full of names, product terms and short
+  phrases ("SSO", "Friday") that vector search alone ranks badly; full-text finds those, and RRF merges the two
+  lists without tuning weights.
+- **Citations are checked, not trusted.** The model only sees numbered lines (`[S1]`…), and any citation that
+  does not match a line it was given is removed. Saying "not covered" is a valid answer, and the eval checks it.
+- **Decisions and action items are extracted once at upload**, with the lines they came from, so those questions
+  are answered from a table instead of hoping search finds the right lines.
+- **What the numbers say:** retrieval is not the weak point (recall@5 = 1.00). The gaps are citation accuracy
+  and extraction recall, and that run used the small local model because the Gemini free tier was rate
+  limited. Precision@5 = 0.45 is expected on 11 chunks: most questions have only one or two relevant chunks
+  for five slots.
 
 ---
 
@@ -330,7 +381,20 @@ Each decision has a short record with context, options, trade-offs and how it's 
 [docs/decisions/](docs/decisions/README.md) (stack, chunking, embeddings, vector store, retrieval, routing,
 extraction, evaluation, no framework, free models, voice).
 
-_Author's summary of the most important decisions: to be written._
+**The decisions that shaped the system most**
+1. **One database: Postgres with pgvector and full-text search** ([ADR 0003](docs/decisions/0003-vector-store.md)).
+   Meetings, transcript lines, chunks, vectors, outcomes and conversations live together, so a citation is a
+   join, deletes cascade, and there is one system to run and back up. A separate vector database would add
+   sync problems for no gain at this size.
+2. **Hybrid retrieval with Reciprocal Rank Fusion** ([ADR 0004](docs/decisions/0004-hybrid-retrieval-rrf.md)).
+   Simple, no weights to tune, and it covers both meaning and exact names.
+3. **Extract outcomes at ingest, with source lines** ([ADR 0006](docs/decisions/0006-outcome-extraction-at-ingest.md)).
+   Decisions and action items become data that can be listed, counted and linked, not just a chat answer.
+4. **No orchestration framework** ([ADR 0009](docs/decisions/0009-no-orchestration-framework.md)). Three model
+   calls with JSON schemas did not need LangChain; the code stays small, typed and easy to test with fakes.
+5. **Free models with a fallback chain** ([ADR 0010](docs/decisions/0010-free-llms-gemini-with-local-fallback.md)).
+   Anyone can run it without paying: Gemini first, a local Ollama model if Gemini fails. All calls go through one
+   `LLMClient` interface, so changing the provider is a config change.
 
 ---
 
@@ -344,20 +408,56 @@ Followed: see [docs/engineering-standards.md](docs/engineering-standards.md). Hi
 - Errors as RFC 9457 problem responses; transcript text is never logged at INFO level.
 - Decisions recorded as ADRs; schema changes only through Alembic migrations; Conventional Commits.
 
-_Standards deliberately skipped, and why: to be written._
+**Deliberately skipped, and why**
+- **Authentication and multi-tenancy:** out of scope for a single-user demo; it is the first item for production
+  (section c).
+- **A job queue:** FastAPI background tasks are enough for one instance. The known risk is a restart during
+  processing; it is documented, and summaries interrupted that way are marked failed at startup so they can be retried.
+- **Browser end-to-end tests and load tests:** component tests (Vitest + Testing Library) cover the user flows
+  with a fake API, and integration tests cover the API with a real database. Playwright and load tests come
+  with a staging environment.
+- **Metrics, tracing export and alerts:** traces are stored per answer and logged; no dashboards yet.
+- **Rate limiting and token/cost tracking:** not needed with one user on a free tier.
+- **Migrations at container start:** fine for one instance; noted in the Dockerfile and deployment guide.
 
 ---
 
 ## g. How I used AI tools
 
-_To be written by the author._ Working log: [docs/ai-usage-log.md](docs/ai-usage-log.md).
-The repo's [CLAUDE.md](CLAUDE.md) is the instruction file the AI assistant follows in this codebase.
+I used **Claude Code** in VS Code as a pair programmer for most of the code, and kept the decisions with me.
+
+- **Instructions first.** [CLAUDE.md](CLAUDE.md) sets the rules it must follow here: the layer rule, "start
+  simple", no new dependencies without asking, tests never call paid APIs, docs change with the code. The ADRs in
+  [docs/decisions/](docs/decisions/README.md) are where I wrote down choices before asking for code.
+- **Small steps, reviewed.** One feature at a time: it proposed, I reviewed the diff, it ran ruff, mypy, pytest,
+  oxlint, tsc and Vitest, and I committed. I asked it to report real test output rather than a summary.
+- **Where I corrected it:**
+  - A few-shot example added to the answer prompt leaked into real answers ("The team chose the blue logo"), so
+    I kept the original prompt.
+  - `LOG_LEVEL` was read from config but never applied, so INFO logs were silently dropped; found while
+    adding query traces.
+  - The docs said chunks were ~400 tokens while the chunker uses 150; I made the docs match the code.
+  - On deployment it assumed the default Render URLs; they were taken by other apps, and checking the live
+    build showed the frontend calling someone else's API.
+- **What worked well:** writing tests and fakes, refactors across many files (splitting the outcome
+  repository), and checking the live deployment end to end.
+- **What I kept for myself:** what to build, the architecture and trade-offs, and judging the eval results.
 
 ---
 
 ## h. What I'd do differently with more time
 
-_To be written by the author._
+- **Run the eval with Gemini as the answering model**, then tune against it: the current numbers come from the
+  local fallback.
+- **Sweep the chunk size** (100 / 150 / 300 tokens, overlap 0 / 1) on a bigger labelled set, as ADR 0001 plans,
+  instead of keeping the first value.
+- **Improve extraction recall** (action-item recall is 0.31): extract per section of a long meeting and merge,
+  and add examples of implicit action items ("I'll take that").
+- **Add a reranker** only if precision becomes the limit on larger meetings.
+- **A bigger, more realistic eval set:** long meetings, several meetings on the same topic, more unanswerable
+  questions, and a regression check in CI.
+- **An action-item board across meetings,** where items can be marked done.
+- **Auth and a job queue** from the start, as in section c; adding them later touches every query.
 
 ---
 
