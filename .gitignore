@@ -3,6 +3,10 @@
 .env.*
 !.env.example
 
+# ── Claude Code: personal files (the shared .claude/settings.json IS committed) ──
+.claude/settings.local.json
+CLAUDE.local.md
+
 # ── Python (backend) ────────────────────────────────────
 __pycache__/
 *.py[cod]
