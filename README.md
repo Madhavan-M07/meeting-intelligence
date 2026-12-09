@@ -475,6 +475,20 @@ ADR, not just a code change.
   questions, and a regression check in CI.
 - **An action-item board across meetings,** where items can be marked done.
 - **Auth and a job queue** from the start, as in section c; adding them later touches every query.
+- **Protect the API** (today anyone with the URL can upload, read and delete; CORS only stops other websites,
+  not scripts). Free options: sign-in with Google (or the free tier of Auth0 / Clerk / Supabase Auth), with the
+  backend verifying the ID token in a FastAPI dependency and filtering every query by owner; plus a rate limit
+  per user or IP on `/chat` and uploads, so one client cannot use up the model quota.
+- **PII redaction at upload:** replace emails, phone numbers, card and ID numbers with `[EMAIL]`, `[PHONE]`, …
+  before anything is stored, embedded or sent to a model. A first version is a pure function with regexes in
+  `ingestion/`; Microsoft Presidio (free, open source) adds name and address detection but needs a spaCy
+  model, too heavy for the free hosting tier. Speaker names stay: citations depend on them. Hashing does not
+  fit here: a one-way hash can't be shown or searched, so it is only useful for matching identifiers.
+- **Keep confidential transcripts off the free model tier:** on Gemini's free tier, Google may use prompts to
+  improve its products. For confidential meetings, use the paid Gemini API / Vertex AI, or answer with the
+  local Ollama model only (free and private, but it needs a machine with more memory than the free host).
+- **Show a citation as "unverified" while the answer streams:** citations are checked only once the full
+  answer has arrived.
 
 ---
 
