@@ -82,7 +82,7 @@ meeting-intelligence/
 
 1. **Ingest** — parse + validate (sync, 422 with line numbers on errors) → store utterances → `202 processing`.
 2. **Background** — extract decisions/action items with citations (ADR 0006) → chunk: speaker-turn windows
-   ~400 tokens, 1-utterance overlap, context header (ADR 0001) → embed + index (ADR 0002, 0003) → `ready`.
+   ~150 tokens, 1-utterance overlap, context header (ADR 0001) → embed + index (ADR 0002, 0003) → `ready`.
 3. **Ask** — the LLM routes + extracts filters (ADR 0005, 0010) → hybrid search, RRF k=60, top 5–8 (ADR 0004), or
    outcome tables, or the full transcript for a single-meeting summary → the LLM streams the answer over SSE →
    citations validated → trace logged.

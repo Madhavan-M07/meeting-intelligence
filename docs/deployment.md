@@ -4,6 +4,9 @@ The app runs on free tiers: the backend and the frontend on [Render](https://ren
 pgvector on [Neon](https://neon.com), answers from the Gemini free tier. Both services are declared in
 [`render.yaml`](../render.yaml).
 
+**Live:** frontend https://meeting-intelligence-web-zx2m.onrender.com · backend
+https://meeting-intelligence-api-c15g.onrender.com (`/docs` for the API, `/health/ready` for the database check).
+
 | Part | Where | Free-tier limits that matter |
 |---|---|---|
 | Backend (FastAPI, Docker) | Render web service, `free` plan | 512 MB RAM, 0.1 CPU; sleeps after 15 min without requests, the next request waits about a minute |

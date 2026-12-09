@@ -21,7 +21,7 @@ Rough sizing: speech runs at ~130–160 words/min, about 200 tokens per minute o
 
 ## Decision
 
-- Group consecutive whole utterances until ~**400 tokens** (about 2 minutes of talk, roughly one sub-topic exchange).
+- Group consecutive whole utterances until ~**150 tokens** (about one minute of talk, roughly one question-and-answer exchange).
 - Never split inside an utterance. An utterance longer than the limit becomes its own chunk.
 - **Overlap of 1 utterance** between windows, so a question at the end of one chunk is also next to its answer in the following chunk.
 - Prepend a **context header** to the embedded text (not to the stored display text):

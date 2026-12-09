@@ -6,7 +6,7 @@ Never rewrite an accepted ADR to change the decision: add a new ADR that superse
 
 | # | Decision | Status |
 |---|---|---|
-| [0001](0001-chunking-strategy.md) | Speaker-turn windows (~400 tokens, 1-turn overlap) with a context header | Proposed: confirm with chunk-size sweep |
+| [0001](0001-chunking-strategy.md) | Speaker-turn windows (~150 tokens, 1-turn overlap) with a context header | Proposed: confirm with chunk-size sweep |
 | [0002](0002-embedding-model.md) | Local `bge-small-en-v1.5` via fastembed, behind an `Embedder` interface | Proposed: confirm recall@5 meets target |
 | [0003](0003-vector-store.md) | PostgreSQL + pgvector (HNSW) | Accepted |
 | [0004](0004-hybrid-retrieval-rrf.md) | Hybrid retrieval: vector + full-text, merged with Reciprocal Rank Fusion | Accepted |
