@@ -3,7 +3,8 @@
 Upload meeting transcripts and ask questions about discussions, decisions and action items.
 Every answer is grounded in the transcript and cites **who said it and when**. Click a citation to jump to that line.
 
-> **Status:** early development. See [Progress](#progress).
+> **Status:** the core flow works end to end: upload (text, WebVTT or audio), cited answers, decisions and
+> action items, conversation memory, per-query traces. See [Progress](#progress) and [Eval results](#eval-results).
 
 ---
 
@@ -109,9 +110,33 @@ _To be written by the author._
 | Prompt & context | Route-specific prompts; follow-ups rewritten to standalone questions; labelled context lines | One generic prompt; full chat history | [api.md, Part B](docs/api.md#part-b--backend--ai) |
 | Guardrails | Answer only from context; every claim cited; invalid citations removed; "not discussed" instead of guessing; transcript treated as data | | [architecture.md](docs/architecture.md) |
 | Quality | Eval set: recall@5, precision@5, MRR, faithfulness, citation accuracy, extraction F1 | | [ADR 0007](docs/decisions/0007-evaluation-and-metrics.md) |
-| Observability | Per-query trace: route, retrieved chunks + scores, tokens, cost, latency per stage | | [data-model.md](docs/data-model.md) (`query_traces`) |
+| Observability | Per-query trace saved with every answer: route, search hits + scores, answering model, latency per stage, citation counts; one log line without text (tokens and cost not traced yet) | | [data-model.md](docs/data-model.md) (`query_traces`) |
 
-**Eval results:** _to be added after the eval milestone._
+### Eval results
+
+Latest full run (2026-12-09): 30 labelled questions over the 3 sample meetings
+([questions](backend/evals/data/questions.json), [outcome labels](backend/evals/data/outcomes.json)).
+Run it with `cd backend && uv run python -m evals.run` (`--help` for options); targets come from
+[ADR 0007](docs/decisions/0007-evaluation-and-metrics.md).
+
+| Metric | Result | Target |
+|---|---|---|
+| Retrieval recall@5 | 1.00 | ≥ 0.85 |
+| Retrieval precision@5 | 0.45 | tracked |
+| MRR | 0.84 | tracked |
+| Route accuracy | 0.93 | ≥ 0.90 |
+| Refusal correctness (4 unanswerable questions) | 1.00 | 1.00 |
+| Faithfulness (LLM judge) | 1.00 | ≥ 0.95 |
+| Citation accuracy (LLM judge) | 0.62 | ≥ 0.90 |
+| Answer correctness, 1–5 (LLM judge) | 4.21 | ≥ 4.00 |
+| Decision extraction F1 (P 0.50, R 0.43) | 0.46 | ≥ 0.80 |
+| Action-item extraction F1 (P 1.00, R 0.31) | 0.47 | ≥ 0.80 |
+
+Conditions of this run:
+- Every answer and extraction came from the **local fallback `qwen2.5:3b`**: the Gemini free tier returned
+  HTTP 429 throughout. The judge was `gemini-2.5-flash`.
+- The sample corpus is small (3 meetings, 11 chunks), so retrieval metrics mostly guard against regressions.
+- Single run; extraction F1 moved between 0.35 and 0.70 across runs of the same code.
 
 _Author's notes on the approach: to be written._
 
@@ -156,11 +181,15 @@ _Added as features land: [docs/screenshots/](docs/screenshots/)._
 ## Progress
 
 - [x] 1. Skeleton: Docker Compose, FastAPI + React apps, checks, CI
-- [ ] 2. Database schema + migrations
-- [ ] 3. Transcript parser + chunker
-- [ ] 4. Upload API + meetings UI
-- [ ] 5. Embeddings + hybrid search + RRF
-- [ ] 6. Extraction: summary, decisions, action items
-- [ ] 7. Chat: routing, answers, citations, streaming
-- [ ] 8. Eval set + runner
-- [ ] 9. Action-item board, observability, polish
+- [x] 2. Database schema + migrations
+- [x] 3. Transcript parser (.txt, WebVTT) + chunker
+- [x] 4. Upload API + meetings UI
+- [x] 5. Embeddings + hybrid search + RRF
+- [x] 6. Extraction: summary, decisions, action items (with source lines)
+- [x] 7. Chat: routing, answers, citations, streaming, conversation memory
+- [x] 8. Eval set + runner (retrieval, routing, refusals, LLM judge, extraction F1)
+- [x] 9. Observability: per-query traces
+- [x] 10. Voice to transcript (Gemini, local Whisper fallback)
+- [x] 11. Mobile layout
+- [ ] 12. Action-item board across meetings (changing an item's status)
+- [ ] 13. Eval run with Gemini as the answering model
